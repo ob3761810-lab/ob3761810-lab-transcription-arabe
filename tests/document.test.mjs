@@ -255,3 +255,14 @@ test("traduction : vers écrits « sadr — ʿajuz », sans préfixes de mise en
   assert.ok(!/@@|##|— Page/.test(plain));
   assert.ok(plain.includes("يقول راجي رحمة الغفور — دوماً سليمان هو الجمزوري"));
 });
+
+test("partie à transcrire : heures tapées par l'utilisateur", async () => {
+  const { parseClock } = await import("../lib/text.ts");
+  assert.equal(parseClock("12:30"), 750);
+  assert.equal(parseClock("1:02:03"), 3723);
+  assert.equal(parseClock("12"), 720); // un nombre seul = des minutes
+  assert.equal(parseClock(" 0:05 "), 5);
+  assert.equal(parseClock("12.30"), 750);
+  assert.equal(parseClock("12h30"), 750);
+  for (const wrong of ["", "abc", "12:75", "1:2:3:4", "-5"]) assert.equal(parseClock(wrong), null, wrong);
+});

@@ -25,6 +25,7 @@ import {
   fixMark,
   formatTime,
   isArabic,
+  parseClock,
   markAt,
   markWord,
   removeFixedMarks,
@@ -286,6 +287,16 @@ function Lines({
 
 export default function Transcriber({ ready }: { ready: boolean }) {
   const [file, setFile] = useState<File | null>(null);
+  // Audio ou vidéo : tout transcrire, ou seulement une partie (de … à …, heures tapées ou prises
+  // sur le lecteur). `mediaDuration` : durée du fichier, connue quand le lecteur l'a chargé.
+  const [wholeFile, setWholeFile] = useState(true);
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
+  const [mediaDuration, setMediaDuration] = useState<number | null>(null);
+  // Partie réellement transcrite (null : tout le fichier) : minutage, titre du PDF et du Word.
+  const [transcribedRange, setTranscribedRange] = useState<{ start: number; end: number } | null>(
+    null,
+  );
   // Source : un fichier (audio, vidéo, PDF), un texte arabe collé, ou des sous-titres à nettoyer.
   const [source, setSource] = useState<"fichier" | "texte" | "soustitres">("fichier");
   const [pastedText, setPastedText] = useState("");
@@ -396,11 +407,34 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // PDF, texte collé ou sous-titres : pas de transcription audio.
   const vocalizeOnly = pdfMode || textMode || subMode;
   const showPlayer = mediaUrl !== null && !vocalizeOnly;
+  // Partie choisie, vérifiée : heures lisibles, début avant la fin, dans la durée du fichier.
+  const selection = (() => {
+    if (wholeFile) return { range: null, error: "" };
+    const start = rangeFrom.trim() ? parseClock(rangeFrom) : 0;
+    const typedEnd = rangeTo.trim() ? parseClock(rangeTo) : mediaDuration;
+    if (start === null) return { range: null, error: "Heure de début non reconnue (exemple : 12:30)." };
+    if (rangeTo.trim() && typedEnd === null) {
+      return { range: null, error: "Heure de fin non reconnue (exemple : 25:00)." };
+    }
+    if (typedEnd === null) return { range: null, error: "Indiquez l'heure de fin (exemple : 25:00)." };
+    if (mediaDuration !== null && start >= mediaDuration) {
+      return {
+        range: null,
+        error: `Le début dépasse la durée du fichier (${formatTime(mediaDuration)}).`,
+      };
+    }
+    const end = mediaDuration !== null ? Math.min(typedEnd, mediaDuration) : typedEnd;
+    if (end <= start) return { range: null, error: "La fin doit être après le début." };
+    return { range: { start, end }, error: "" };
+  })();
+  const rangeLabel = transcribedRange
+    ? ` (${formatTime(transcribedRange.start)} – ${formatTime(transcribedRange.end)})`
+    : "";
   const canStart = subMode
     ? subFile !== null || subText.trim() !== ""
     : textMode
       ? pastedText.trim() !== ""
-      : file !== null;
+      : file !== null && (vocalizeOnly || wholeFile || selection.range !== null);
   // Deux colonnes (texte à gauche, lecteur à droite) seulement quand il y a du texte à afficher.
   const sideBySide = showPlayer && parts.some((text) => text.trim() !== "");
 
@@ -706,9 +740,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           ),
         );
       } else if (file) {
-        chunks.current = await splitIntoWavChunks(file);
+        // Tout le fichier, ou seulement la partie choisie : le minutage garde les vraies heures.
+        const range = wholeFile ? null : selection.range;
+        chunks.current = await splitIntoWavChunks(file, range ?? undefined);
         pageRanges.current = null;
-        setSectionLabels(chunks.current.map((_, index) => formatTime(index * CHUNK_SECONDS)));
+        setTranscribedRange(range);
+        setSectionLabels(
+          chunks.current.map((_, index) => formatTime((range?.start ?? 0) + index * CHUNK_SECONDS)),
+        );
       }
       nextPart.current = 0;
     } catch (error) {
@@ -1096,7 +1135,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           ? title.trim() || "Sous-titres"
           : vocalizeOnly
             ? "Texte avec harakat"
-            : undefined,
+            : `Transcription${rangeLabel}`,
         fileName: subMode
           ? (subFile?.name ?? "Sous-titres collés")
           : textMode || !file
@@ -1129,7 +1168,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       ? title.trim() || "Sous-titres"
       : vocalizeOnly
         ? "Texte avec harakat"
-        : "Transcription";
+        : `Transcription${rangeLabel}`;
     const fileName = subMode
       ? (subFile?.name ?? "Sous-titres collés")
       : textMode || !file
@@ -1222,10 +1261,17 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         ref={attachPlayer}
         src={mediaUrl ?? undefined}
         controls
+        onLoadedMetadata={(event) => setMediaDuration(event.currentTarget.duration || null)}
         className={`w-full rounded-xl bg-black ${compact ? "max-h-72" : "max-h-64 lg:max-h-[75vh]"}`}
       />
     ) : (
-      <audio ref={attachPlayer} src={mediaUrl ?? undefined} controls className="w-full" />
+      <audio
+        ref={attachPlayer}
+        src={mediaUrl ?? undefined}
+        controls
+        onLoadedMetadata={(event) => setMediaDuration(event.currentTarget.duration || null)}
+        className="w-full"
+      />
     );
   }
 
@@ -1405,6 +1451,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               disabled={busy}
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
+                setMediaDuration(null);
+                setRangeFrom("");
+                setRangeTo("");
                 setStatus({ step: "idle" });
               }}
             />
@@ -1412,6 +1461,91 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         )}
 
         {showPlayer && !sideBySide && renderPlayer(true)}
+
+        {showPlayer && (
+          <fieldset
+            disabled={busy}
+            className="space-y-3 rounded-2xl border border-gold-200 bg-paper px-4 py-3"
+          >
+            <legend className="px-1 text-sm font-medium text-stone-700">Partie à transcrire</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-stone-800">
+              {(
+                [
+                  [true, "Tout le fichier"],
+                  [false, "Une partie seulement"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={label} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="partie"
+                    checked={wholeFile === value}
+                    onChange={() => setWholeFile(value)}
+                    style={{ accentColor: "#145433" }}
+                  />
+                  {label}
+                  {value && mediaDuration !== null && (
+                    <span className="text-sm text-stone-500">({formatTime(mediaDuration)})</span>
+                  )}
+                </label>
+              ))}
+            </div>
+            {!wholeFile && (
+              <div className="space-y-2">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      ["De", rangeFrom, setRangeFrom, "0:00"],
+                      [
+                        "À",
+                        rangeTo,
+                        setRangeTo,
+                        mediaDuration !== null ? formatTime(mediaDuration) : "fin",
+                      ],
+                    ] as const
+                  ).map(([label, value, setValue, placeholder]) => (
+                    <div key={label} className="flex items-center gap-2">
+                      <span className="w-6 font-medium text-stone-800">{label}</span>
+                      <input
+                        value={value}
+                        onChange={(event) => setValue(event.target.value)}
+                        placeholder={placeholder}
+                        aria-label={label === "De" ? "Début (heure)" : "Fin (heure)"}
+                        inputMode="numeric"
+                        dir="ltr"
+                        className="w-24 rounded-lg border border-stone-300 bg-white px-2 py-1 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setValue(formatTime(player.current?.currentTime ?? 0))}
+                        className="rounded-lg border border-gold-400 bg-gold-100 px-2 py-1 text-sm text-gold-700 hover:bg-gold-200"
+                      >
+                        Position du lecteur
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-sm text-stone-600">
+                  Écoutez le fichier, mettez en pause au bon endroit, puis cliquez sur « Position
+                  du lecteur ». Laissez « À » vide pour aller jusqu&apos;à la fin.
+                </p>
+                {selection.error ? (
+                  <p className="text-sm text-red-700">{selection.error}</p>
+                ) : (
+                  selection.range && (
+                    <p className="text-sm text-brand-800">
+                      Passage de {formatTime(selection.range.start)} à{" "}
+                      {formatTime(selection.range.end)} : durée{" "}
+                      {formatTime(selection.range.end - selection.range.start)},{" "}
+                      {Math.ceil((selection.range.end - selection.range.start) / CHUNK_SECONDS)}{" "}
+                      extrait(s) de 2 minutes envoyé(s) à Google.
+                    </p>
+                  )
+                )}
+              </div>
+            )}
+          </fieldset>
+        )}
 
         <fieldset className="rounded-2xl border border-gold-200 bg-paper px-4 py-3">
           <legend className="px-1 text-sm font-medium text-stone-700">Version</legend>
@@ -1553,7 +1687,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 </>
               ) : (
                 <h2 className="text-xl font-semibold text-stone-900">
-                  {vocalizeOnly ? "Texte avec harakat" : "Transcription"}
+                  {vocalizeOnly ? "Texte avec harakat" : `Transcription${rangeLabel}`}
                 </h2>
               )}
               {file && source === "fichier" && (
@@ -1726,7 +1860,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => playFrom(index * CHUNK_SECONDS)}
+                          onClick={() =>
+                            playFrom((transcribedRange?.start ?? 0) + index * CHUNK_SECONDS)
+                          }
                           title="Écouter à partir de ce moment"
                           className="mb-2 rounded-md bg-brand-50 px-2 py-0.5 font-mono text-sm text-brand-800 hover:bg-brand-100"
                         >

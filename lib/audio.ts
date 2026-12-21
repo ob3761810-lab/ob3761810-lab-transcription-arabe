@@ -6,12 +6,19 @@
 const SAMPLE_RATE = 16000;
 export const CHUNK_SECONDS = 120;
 
-export async function splitIntoWavChunks(file: File): Promise<Blob[]> {
+// `range` (en secondes) : seulement cette partie du fichier ; sans `range`, tout le fichier.
+export async function splitIntoWavChunks(
+  file: File,
+  range?: { start: number; end: number },
+): Promise<Blob[]> {
   const fileData = await file.arrayBuffer();
   // Ce contexte décode le fichier directement en 16 kHz.
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const decoded = await context.decodeAudioData(fileData);
-  const samples = toMono(decoded);
+  const whole = toMono(decoded);
+  const samples = range
+    ? whole.subarray(Math.floor(range.start * SAMPLE_RATE), Math.ceil(range.end * SAMPLE_RATE))
+    : whole;
 
   const chunkLength = CHUNK_SECONDS * SAMPLE_RATE;
   const chunks: Blob[] = [];
