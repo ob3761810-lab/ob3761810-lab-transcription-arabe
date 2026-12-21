@@ -15,6 +15,7 @@ import {
   type Version,
 } from "@/lib/gemini";
 import { replaceQuranInBlocks, replaceQuranPassages } from "@/lib/quran";
+import { toParagraphs } from "@/lib/text";
 
 export const maxDuration = 300;
 
@@ -93,9 +94,11 @@ export async function POST(request: Request) {
       const { text, unvocalized } = await readPdf(data, version, first, last);
       return NextResponse.json({ text, unvocalized, lite: version === "legere" });
     }
+    // Audio : phrases recollées et regroupées en paragraphes (les mots ne changent pas).
+    // Texte collé : les retours à la ligne de l'auteur sont gardés tels quels.
     const text = type.startsWith("text/plain")
       ? await vocalizeText(new TextDecoder().decode(data), version)
-      : await transcribeWithHarakat(data, version);
+      : toParagraphs(await transcribeWithHarakat(data, version));
     // ?quran=0 : pas de détection des versets ici (les sous-titres la font à la fin, sur le texte entier).
     const finalText = params.get("quran") === "0" ? text : withOfficialQuran(text);
     return NextResponse.json({ text: finalText, lite: version === "legere" });

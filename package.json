@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --no-warnings --test tests/quran.test.mjs tests/subtitles.test.mjs tests/document.test.mjs"
+    "test": "node --experimental-strip-types --no-warnings --test tests/quran.test.mjs tests/subtitles.test.mjs tests/document.test.mjs tests/transcription.test.mjs"
   },
   "dependencies": {
     "@sparticuz/chromium": "^153.0.0",

@@ -35,6 +35,77 @@ export function parseClock(value: string): number | null {
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
+// Fin de phrase : point, point d'interrogation (latin ou arabe) ou d'exclamation, éventuellement suivi
+// d'un guillemet ou d'une parenthèse fermante. Les points de suspension (« ... », « … ») n'en sont pas :
+// l'IA les met là où l'extrait de 2 minutes coupe la phrase.
+const SENTENCE_END = /(?:^|[^.…])[.!?؟]["»”')\]]*$/;
+const ELLIPSIS_END = /\s*(?:\.{2,}|…)\s*$/;
+const ELLIPSIS_START = /^\s*(?:\.{2,}|…)\s*/;
+const hasArabic = (text: string) => /[\u0600-\u06FF]/.test(text);
+
+// Transcription d'un audio : lignes d'une même phrase recollées, phrases regroupées en paragraphes.
+// - une ligne vide laissée par l'IA marque un nouveau paragraphe ;
+// - sinon, un paragraphe se termine à une fin de phrase quand il a au moins `minWords` mots
+//   (au plus `maxWords` : coupé à la fin de ligne suivante), ou quand la langue change (arabe / français).
+// Les mots ne changent jamais : seuls les retours à la ligne sont déplacés.
+export function toParagraphs(text: string, minWords = 45, maxWords = 140): string {
+  const paragraphs: string[] = [];
+  for (const block of text.replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
+    let current = "";
+    let words = 0;
+    const end = () => {
+      if (current) paragraphs.push(current);
+      current = "";
+      words = 0;
+    };
+    for (const raw of block.split("\n")) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (current && hasArabic(line) !== hasArabic(current) && SENTENCE_END.test(current)) end();
+      current = current ? `${current} ${line}` : line;
+      words += line.split(/\s+/).length;
+      if ((words >= minWords && SENTENCE_END.test(line)) || words >= maxWords) end();
+    }
+    end();
+  }
+  return paragraphs.join("\n");
+}
+
+// Sépare le début d'un texte jusqu'à la première fin de phrase (hors versets ⟪…⟫), si elle arrive
+// dans les `maxWords` premiers mots. Sert à recoller une phrase coupée entre deux extraits de 2 minutes.
+export function splitFirstSentence(text: string, maxWords = 40): [string, string] | null {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "⟪") depth++;
+    else if (char === "⟫") depth--;
+    else if (char === "\n") return null; // fin du premier paragraphe sans fin de phrase
+    else if (depth === 0 && /[.!?؟]/.test(char) && text[i + 1] !== "." && text[i - 1] !== ".") {
+      let cut = i + 1;
+      while (cut < text.length && /["»”')\].!?؟…]/.test(text[cut])) cut++;
+      const head = text.slice(0, cut).trim();
+      if (head.split(/\s+/).length > maxWords) return null;
+      return [head, text.slice(cut).replace(/^[ \t]+/, "")];
+    }
+  }
+  return null;
+}
+
+// Recolle la fin d'une phrase coupée entre deux extraits : renvoie le texte précédent complété et la suite
+// du nouvel extrait, ou null si rien n'est à recoller. Les « ... » de la coupure sont retirés.
+export function joinCutSentence(previous: string, next: string): [string, string] | null {
+  if (!endsMidSentence(previous)) return null;
+  const cut = splitFirstSentence(next.replace(ELLIPSIS_START, ""));
+  if (!cut) return null;
+  return [`${previous.replace(ELLIPSIS_END, "").trimEnd()} ${cut[0]}`, cut[1]];
+}
+
+// Le texte se termine-t-il au milieu d'une phrase ?
+export function endsMidSentence(text: string): boolean {
+  const last = text.trim().split("\n").pop() ?? "";
+  return last !== "" && !SENTENCE_END.test(last.replace(/[⟦⟧⟨⟩⟫]+$/, ""));
+}
+
 // Découpe un texte en lignes non vides.
 export function toLines(text: string): string[] {
   return text.split("\n").filter((line) => line.trim() !== "");
