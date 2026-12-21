@@ -25,6 +25,7 @@ import {
   fixMark,
   formatTime,
   isArabic,
+  joinCutSentence,
   parseClock,
   markAt,
   markWord,
@@ -669,14 +670,22 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     try {
       for (let i = nextPart.current; i < total; i++) {
         setStatus({ step: "transcribing", part: i + 1, total, waiting: null });
-        const {
-          text: partText,
-          lite,
-          unvocalized = 0,
-        } = await transcribePart(chunks.current[i], i + 1, total);
-        collected[i] = partText;
+        const { text, lite, unvocalized = 0 } = await transcribePart(chunks.current[i], i + 1, total);
+        let partText = text;
+        // Audio : une phrase coupée entre deux extraits de 2 minutes est recollée. La fin de la phrase
+        // rejoint l'extrait précédent, avant le repère de temps.
+        const joined = !vocalizeOnly && i > 0 ? joinCutSentence(collected[i - 1] ?? "", partText) : null;
+        const before = joined ? joined[0] : null;
+        if (joined) partText = joined[1];
+        const current = partText;
+        if (before !== null) collected[i - 1] = before;
+        collected[i] = current;
         setUnvocalized((previous) => previous + unvocalized);
-        setParts((previous) => [...previous.slice(0, i), partText]);
+        setParts((previous) =>
+          before !== null
+            ? [...previous.slice(0, i - 1), before, current]
+            : [...previous.slice(0, i), current],
+        );
         setLiteParts((previous) => [...previous.slice(0, i), lite]);
         nextPart.current = i + 1;
       }
@@ -1880,7 +1889,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                         renderMark={renderMark(index)}
                         renderQuran={renderQuran(index)}
                         renderWord={renderWord(index)}
-                        spacious={subMode || pdfMode}
+                        spacious={!textMode}
                       />
                     </div>
                   ),

@@ -8,7 +8,10 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
 1. Je dépose un fichier audio ou vidéo depuis mon ordinateur ou mon téléphone, ou un PDF (texte ou scan)
    pour y ajouter les harakat, ou je colle un texte arabe (onglet « Coller un texte »). Pour un texte collé,
    les harakat déjà écrites sont gardées : seules les manquantes sont ajoutées.
-2. L'application le transcrit (arabe, français, anglais, y compris mélangés).
+2. L'application le transcrit (arabe, français, anglais, y compris mélangés), en texte continu organisé en
+   paragraphes : jamais de retour à la ligne au milieu d'une phrase (`toParagraphs` dans `lib/text.ts`,
+   sans changer les mots) ; une phrase coupée entre deux extraits de 2 minutes est recollée avant le
+   repère de temps (`joinCutSentence`).
 3. Les harakat sont ajoutées sur l'arabe, avec un interrupteur « Avec harakat / Sans harakat ».
 4. Je peux traduire le texte (français, anglais, arabe).
 5. Je peux télécharger le texte en PDF (vrai PDF fabriqué par le serveur : titre, pagination, aucun
