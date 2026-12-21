@@ -24,6 +24,17 @@ export function formatTime(seconds: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
+// Lit une heure tapée par l'utilisateur : « 12:30 », « 1:02:03 », ou « 12 » (12 minutes).
+// Renvoie des secondes, ou null si ce n'est pas une heure valable.
+export function parseClock(value: string): number | null {
+  const text = value.trim().replace(/[.,h]/g, ":");
+  if (!/^\d{1,3}(?::\d{1,2}){0,2}$/.test(text)) return null;
+  const parts = text.split(":").map(Number);
+  if (parts.length === 1) return parts[0] * 60;
+  if (parts.slice(1).some((part) => part >= 60)) return null;
+  return parts.reduce((total, part) => total * 60 + part, 0);
+}
+
 // Découpe un texte en lignes non vides.
 export function toLines(text: string): string[] {
   return text.split("\n").filter((line) => line.trim() !== "");

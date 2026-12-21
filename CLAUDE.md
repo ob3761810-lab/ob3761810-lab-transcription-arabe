@@ -16,6 +16,9 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
 6. Je peux écouter ou regarder le fichier dans la page, avec un minutage cliquable toutes les 2 minutes.
    Avant la transcription : lecteur juste sous la zone de dépôt. Ensuite, sur ordinateur : texte à gauche,
    lecteur à droite (toujours visible) ; sur téléphone : lecteur au-dessus. La lecture continue au déplacement.
+   Partie à transcrire : « Tout le fichier » (par défaut) ou « Une partie seulement », de … à … (heure tapée
+   ou bouton « Position du lecteur ») ; seule cette partie est envoyée à Google ; le minutage, le titre du
+   PDF et du Word gardent les vraies heures (« Transcription (12:00 – 25:30) »).
 7. Les mots à vérifier sont en rouge : ceux dont l'IA doute pendant la transcription, et ceux repérés par
    une relecture automatique du texte (orthographe, harakat, accord), avec une correction proposée.
    Un clic ouvre une fenêtre : choisir un mot dans la liste proposée, écrire sa propre correction, ou confirmer.
