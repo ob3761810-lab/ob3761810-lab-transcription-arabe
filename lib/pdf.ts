@@ -24,13 +24,25 @@ async function extract(source: PDFDocument, first: number, last: number): Promis
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
-export async function splitPdf(file: File): Promise<PdfChunk[]> {
+// Nombre de pages du PDF (affiché pour choisir les pages à vocaliser).
+export async function countPdfPages(file: Blob): Promise<number> {
+  const source = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+  return source.getPageCount();
+}
+
+// Pages choisies par l'utilisateur, numérotées à partir de 1 (null : tout le document).
+export type PageRange = { first: number; last: number };
+
+export async function splitPdf(file: Blob, range?: PageRange | null): Promise<PdfChunk[]> {
   const source = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
   const total = source.getPageCount();
+  // Seules les pages choisies sont découpées et envoyées ; leurs vrais numéros sont gardés.
+  const start = Math.max(1, range?.first ?? 1);
+  const end = Math.min(total, range?.last ?? total);
   const chunks: PdfChunk[] = [];
 
-  for (let first = 1; first <= total; first += PAGES_PER_CHUNK) {
-    const last = Math.min(first + PAGES_PER_CHUNK - 1, total);
+  for (let first = start; first <= end; first += PAGES_PER_CHUNK) {
+    const last = Math.min(first + PAGES_PER_CHUNK - 1, end);
     const blob = await extract(source, first, last);
     if (blob.size <= MAX_CHUNK_BYTES) {
       chunks.push({ blob, firstPage: first, lastPage: last });

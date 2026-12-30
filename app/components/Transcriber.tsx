@@ -6,7 +6,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHUNK_SECONDS, splitIntoWavChunks } from "@/lib/audio";
 import { alignVocalized } from "@/lib/document";
-import { isPdf, PageTooLargeError, splitPdf } from "@/lib/pdf";
+import { countPdfPages, isPdf, PageTooLargeError, splitPdf, type PageRange } from "@/lib/pdf";
 import {
   blocksToText,
   buildParagraphs,
@@ -298,6 +298,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const [transcribedRange, setTranscribedRange] = useState<{ start: number; end: number } | null>(
     null,
   );
+  // PDF : tout le document, ou seulement certaines pages (de la page … à la page …).
+  // `pdfPageCount` : nombre de pages, connu une fois le PDF lu dans le navigateur.
+  const [wholePdf, setWholePdf] = useState(true);
+  const [pageFrom, setPageFrom] = useState("");
+  const [pageTo, setPageTo] = useState("");
+  const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
+  // Pages réellement vocalisées (null : tout le document), pour le titre du PDF et du Word.
+  const [vocalizedPages, setVocalizedPages] = useState<PageRange | null>(null);
   // Source : un fichier (audio, vidéo, PDF), un texte arabe collé, ou des sous-titres à nettoyer.
   const [source, setSource] = useState<"fichier" | "texte" | "soustitres">("fichier");
   const [pastedText, setPastedText] = useState("");
@@ -428,6 +436,46 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     if (end <= start) return { range: null, error: "La fin doit être après le début." };
     return { range: { start, end }, error: "" };
   })();
+  // Nombre de pages du PDF choisi (lu dans le navigateur, rien n'est envoyé).
+  useEffect(() => {
+    if (!pdfMode || !file) return;
+    let cancelled = false;
+    countPdfPages(file)
+      .then((count) => {
+        if (!cancelled) setPdfPageCount(count);
+      })
+      .catch(() => {
+        if (!cancelled) setPdfPageCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfMode, file]);
+  // Pages choisies, vérifiées : nombres entiers, début avant la fin, dans le document.
+  // « À » vide : une seule page (celle de « De »).
+  const pageSelection = (() => {
+    if (wholePdf) return { range: null, error: "" };
+    const readPage = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value.trim()) : null);
+    if (!pageFrom.trim()) return { range: null, error: "Indiquez la première page (exemple : 12)." };
+    const first = readPage(pageFrom);
+    if (first === null || first < 1) {
+      return { range: null, error: "Numéro de page non reconnu (exemple : 12)." };
+    }
+    const last = pageTo.trim() ? readPage(pageTo) : first;
+    if (last === null || last < 1) {
+      return { range: null, error: "Numéro de page non reconnu (exemple : 15)." };
+    }
+    if (pdfPageCount !== null && first > pdfPageCount) {
+      return { range: null, error: `Ce PDF n'a que ${pdfPageCount} page(s).` };
+    }
+    if (last < first) return { range: null, error: "La dernière page doit être après la première." };
+    return { range: { first, last: Math.min(last, pdfPageCount ?? last) }, error: "" };
+  })();
+  const pagesLabel = vocalizedPages
+    ? vocalizedPages.first === vocalizedPages.last
+      ? ` (page ${vocalizedPages.first})`
+      : ` (pages ${vocalizedPages.first} à ${vocalizedPages.last})`
+    : "";
   const rangeLabel = transcribedRange
     ? ` (${formatTime(transcribedRange.start)} – ${formatTime(transcribedRange.end)})`
     : "";
@@ -435,7 +483,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     ? subFile !== null || subText.trim() !== ""
     : textMode
       ? pastedText.trim() !== ""
-      : file !== null && (vocalizeOnly || wholeFile || selection.range !== null);
+      : file !== null &&
+        (pdfMode
+          ? wholePdf || pageSelection.range !== null
+          : vocalizeOnly || wholeFile || selection.range !== null);
   // Deux colonnes (texte à gauche, lecteur à droite) seulement quand il y a du texte à afficher.
   const sideBySide = showPlayer && parts.some((text) => text.trim() !== "");
 
@@ -737,7 +788,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           pieces.length > 1 ? pieces.map((_, index) => `Partie ${index + 1}`) : [""],
         );
       } else if (file && isPdf(file)) {
-        const pdfChunks = await splitPdf(file);
+        // Tout le document, ou seulement les pages choisies : leurs vrais numéros sont gardés.
+        const pages = wholePdf ? null : pageSelection.range;
+        const pdfChunks = await splitPdf(file, pages);
+        setVocalizedPages(pages);
         chunks.current = pdfChunks.map((chunk) => chunk.blob);
         pageRanges.current = pdfChunks.map(({ firstPage, lastPage }) => ({
           first: firstPage,
@@ -1143,7 +1197,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         title: subMode
           ? title.trim() || "Sous-titres"
           : vocalizeOnly
-            ? "Texte avec harakat"
+            ? `Texte avec harakat${pagesLabel}`
             : `Transcription${rangeLabel}`,
         fileName: subMode
           ? (subFile?.name ?? "Sous-titres collés")
@@ -1176,7 +1230,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     const docTitle = subMode
       ? title.trim() || "Sous-titres"
       : vocalizeOnly
-        ? "Texte avec harakat"
+        ? `Texte avec harakat${pagesLabel}`
         : `Transcription${rangeLabel}`;
     const fileName = subMode
       ? (subFile?.name ?? "Sous-titres collés")
@@ -1463,6 +1517,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 setMediaDuration(null);
                 setRangeFrom("");
                 setRangeTo("");
+                setPdfPageCount(null);
+                setWholePdf(true);
+                setPageFrom("");
+                setPageTo("");
                 setStatus({ step: "idle" });
               }}
             />
@@ -1548,6 +1606,78 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                       {formatTime(selection.range.end - selection.range.start)},{" "}
                       {Math.ceil((selection.range.end - selection.range.start) / CHUNK_SECONDS)}{" "}
                       extrait(s) de 2 minutes envoyé(s) à Google.
+                    </p>
+                  )
+                )}
+              </div>
+            )}
+          </fieldset>
+        )}
+
+        {pdfMode && (
+          <fieldset
+            disabled={busy}
+            className="space-y-3 rounded-2xl border border-gold-200 bg-paper px-4 py-3"
+          >
+            <legend className="px-1 text-sm font-medium text-stone-700">Pages à vocaliser</legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-stone-800">
+              {(
+                [
+                  [true, "Tout le document"],
+                  [false, "Certaines pages seulement"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={label} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="pages"
+                    checked={wholePdf === value}
+                    onChange={() => setWholePdf(value)}
+                    style={{ accentColor: "#145433" }}
+                  />
+                  {label}
+                  {value && pdfPageCount !== null && (
+                    <span className="text-sm text-stone-500">({pdfPageCount} pages)</span>
+                  )}
+                </label>
+              ))}
+            </div>
+            {!wholePdf && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {(
+                    [
+                      ["De la page", pageFrom, setPageFrom, "1"],
+                      ["à la page", pageTo, setPageTo, pageFrom.trim() || "…"],
+                    ] as const
+                  ).map(([label, value, setValue, placeholder]) => (
+                    <label key={label} className="flex items-center gap-2">
+                      <span className="font-medium text-stone-800">{label}</span>
+                      <input
+                        value={value}
+                        onChange={(event) => setValue(event.target.value)}
+                        placeholder={placeholder}
+                        inputMode="numeric"
+                        dir="ltr"
+                        className="w-20 rounded-lg border border-stone-300 bg-white px-2 py-1 font-mono"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-sm text-stone-600">
+                  Utilisez les numéros de page de votre lecteur PDF (la 1re page du fichier est la
+                  page 1). Laissez « à la page » vide pour une seule page.
+                </p>
+                {pageSelection.error ? (
+                  <p className="text-sm text-red-700">{pageSelection.error}</p>
+                ) : (
+                  pageSelection.range && (
+                    <p className="text-sm text-brand-800">
+                      {pageSelection.range.first === pageSelection.range.last
+                        ? `Page ${pageSelection.range.first} seulement`
+                        : `Pages ${pageSelection.range.first} à ${pageSelection.range.last}`}{" "}
+                      : {pageSelection.range.last - pageSelection.range.first + 1} page(s) envoyée(s)
+                      à Google.
                     </p>
                   )
                 )}
@@ -1696,7 +1826,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 </>
               ) : (
                 <h2 className="text-xl font-semibold text-stone-900">
-                  {vocalizeOnly ? "Texte avec harakat" : `Transcription${rangeLabel}`}
+                  {vocalizeOnly ? `Texte avec harakat${pagesLabel}` : `Transcription${rangeLabel}`}
                 </h2>
               )}
               {file && source === "fichier" && (
