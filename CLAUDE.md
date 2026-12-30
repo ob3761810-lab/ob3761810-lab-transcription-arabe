@@ -108,6 +108,10 @@ Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Faceboo
   Basmala et isti'adha remplacées seulement seules sur leur ligne ou en tête de ligne ; passage de moins
   de 8 mots : correspondance exacte obligatoire (aucune lettre de l'auteur changée) ; détection bloc
   par bloc (`replaceQuranInBlocks`), jamais dans les vers.
+  Versets pris par l'IA pour des vers (PDF) : la consigne le lui interdit, et en secours un « vers »
+  qui contient ﴿ ﴾ ou dont au moins 60 % des mots sont reconnus dans Tanzil (`isMostlyQuran`)
+  redevient un paragraphe (`quranVersesToProse` dans `lib/document.ts`, lignes de suite réunies),
+  puis reçoit le texte officiel. Écriture coranique en un mot « يأيها » = « يا أيها » (`JOINED`).
 - Sous-titres : nettoyage sans IA dans `lib/subtitles.ts` (lecture, doublons, paragraphes, morceaux
   d'environ 1 500 mots coupés à une fin de phrase ou au plus long silence, contrôle des mots) ;
   mise en forme par l'IA dans `formatSubtitles` (`lib/gemini.ts`, prompt système strict), via `/api/format` ;

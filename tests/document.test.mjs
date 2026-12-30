@@ -287,3 +287,59 @@ test("PDF : seules les pages choisies sont découpées, avec leurs vrais numéro
   const one = await PDFDocument.load(await (await splitPdf(file, { first: 5, last: 5 }))[0].blob.arrayBuffer());
   assert.equal(one.getPageCount(), 1);
 });
+
+// Versets du Coran pris par l'IA pour des vers (khutbat al-hāja, écrite en prose dans le livre) :
+// remis en un seul paragraphe, puis remplacés par le texte officiel avec leur référence.
+// Les vrais vers du livre de test restent des vers.
+test("versets pris pour des vers : remis en paragraphe, texte officiel, vrais vers inchangés", async () => {
+  const { quranVersesToProse } = await import("../lib/document.ts");
+  const { isMostlyQuran, replaceQuranInBlocks } = await import("../lib/quran.ts");
+  const poem = parseStructure(STRUCTURE, 12)[0].blocks.filter((block) => block.type === "vers");
+  assert.ok(poem.length > 0);
+  const pages = [
+    {
+      page: 5,
+      blocks: [
+        { type: "paragraphe", text: "إن الحمد لله نحمده ونستعينه ونستغفره" },
+        {
+          type: "vers",
+          sadr: "يأيها الذين آمنوا اتقوا الله حق تقاته ولا تموتن إلا وأنتم مسلمون",
+          ajuz: "يأيها الناس اتقوا ربكم الذي خلقكم من نفس واحدة وخلق منها زوجها وبث منهما رجالا كثيرا ونساء واتقوا الله الذي تساءلون به والأرحام إن الله كان عليكم رقيبا",
+        },
+        {
+          type: "vers",
+          sadr: "يأيها الذين آمنوا اتقوا الله وقولوا قولا سديدا",
+          ajuz: "يصلح لكم أعمالكم ويغفر لكم ذنوبكم ومن يطع الله ورسوله فقد فاز فوزا عظيما",
+        },
+        ...poem,
+      ],
+    },
+  ];
+  const fixed = quranVersesToProse(pages, isMostlyQuran)[0].blocks;
+  assert.equal(fixed[0].type, "paragraphe");
+  assert.equal(fixed[1].type, "paragraphe", "les deux « vers » coraniques forment un seul paragraphe");
+  assert.ok(fixed[1].text.startsWith("يأيها الذين آمنوا اتقوا الله حق تقاته"));
+  assert.ok(fixed[1].text.endsWith("فقد فاز فوزا عظيما"));
+  assert.equal(fixed.length, 2 + poem.length, "les vrais vers restent des vers");
+  assert.ok(fixed.slice(2).every((block) => block.type === "vers"));
+
+  const text = replaceQuranInBlocks(pagesToText([{ page: 5, blocks: fixed }]));
+  for (const reference of ["Al Imran 102", "An-Nisa 1", "Al-Ahzab 70-71"]) {
+    assert.ok(text.includes(reference), `référence ${reference} attendue`);
+  }
+
+  // Un vers avec ﴿ ﴾ (l'IA a gardé les parenthèses) : paragraphe aussi.
+  const bracket = quranVersesToProse(
+    [{ page: 1, blocks: [{ type: "vers", sadr: "﴿قل هو الله أحد﴾", ajuz: "" }] }],
+    () => false,
+  )[0].blocks;
+  assert.equal(bracket[0].type, "paragraphe");
+});
+
+test("écriture coranique « يأيها » en un mot : verset complet reconnu (pas un extrait)", async () => {
+  const { findPassages } = await import("../lib/quran.ts");
+  const text = "يَٰٓأَيُّهَا الذين آمنوا اتقوا الله حق تقاته ولا تموتن إلا وأنتم مسلمون";
+  const [passage] = findPassages(text);
+  assert.equal(passage.reference, "Al Imran 102");
+  assert.equal(passage.start, 0, "le mot « يأيها » fait partie du passage");
+});
