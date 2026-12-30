@@ -166,6 +166,20 @@ export function replaceRange(text: string, start: number, end: number, word: str
   return `${text.slice(0, start)}⟨${word}⟩${text.slice(end)}`;
 }
 
+// Supprime le texte entre `start` et `end` (un mot ajouté par erreur), avec un seul espace
+// autour : celui d'après s'il y en a un, sinon celui d'avant (le mot était suivi d'une ponctuation).
+export function removeRange(text: string, start: number, end: number): string {
+  if (/[ \t]/.test(text[end] ?? "")) return text.slice(0, start) + text.slice(end + 1);
+  if (/[ \t]/.test(text[start - 1] ?? "")) return text.slice(0, start - 1) + text.slice(end);
+  return text.slice(0, start) + text.slice(end);
+}
+
+// Supprime le n-ième mot marqué (à vérifier ou corrigé), avec ses marques et un espace.
+export function removeMark(text: string, n: number): string {
+  const match = [...text.matchAll(MARK)][n];
+  return match ? removeRange(text, match.index, match.index + match[0].length) : text;
+}
+
 // Les parenthèses coraniques ﴿ ﴾ entourent les versets, pas l'isti'adha (formule, pas un verset).
 export function quranBrackets(text: string, reference: string): string {
   return reference.startsWith("Isti'adha") ? text : `﴿${text}﴾`;
