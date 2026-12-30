@@ -30,6 +30,10 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
    Tous les autres mots sont aussi cliquables, pour corriger une erreur que l'IA n'a pas signalée.
    Dans la fenêtre, un bouton « Proposer des corrections » demande à l'IA quelques mots possibles
    (seulement sur clic, pour économiser la limite gratuite).
+   Mot ajouté par erreur : bouton « Supprimer ce mot » dans la même fenêtre (mot ordinaire, rouge ou
+   vert). Le mot part avec un seul espace (`removeRange`, `removeMark` dans `lib/text.ts`), à l'écran,
+   dans le PDF et le Word. Un bandeau « Mot supprimé : … — Rétablir » permet d'annuler la dernière
+   suppression ; il disparaît dès qu'un autre mot est corrigé (pour ne jamais effacer une correction).
 8. Les versets du Coran reconnus dans le texte de l'IA sont remplacés par le texte officiel (Tanzil),
    entre ﴿ ﴾, sur fond doré, avec leur référence (sourate et verset). Un clic permet d'annuler le
    remplacement (fausse détection) ou de le rétablir. Le PDF et le Word contiennent le texte officiel

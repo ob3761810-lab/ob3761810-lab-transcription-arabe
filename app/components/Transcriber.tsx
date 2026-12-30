@@ -32,6 +32,8 @@ import {
   removeFixedMarks,
   removeHarakat,
   removeMarks,
+  removeMark,
+  removeRange,
   replaceRange,
   splitMarks,
   splitWords,
@@ -362,6 +364,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   }>({ step: "idle" });
   // Mot douteux en cours de correction : partie, numéro du mot dans la partie, texte saisi.
   const [editing, setEditing] = useState<Editing | null>(null);
+  // Dernier mot supprimé, avec le texte d'avant, pour le bouton « Rétablir ».
+  const [deleted, setDeleted] = useState<{ word: string; parts: string[] } | null>(null);
   // Demande de propositions à l'IA pour le mot en cours de correction.
   const [suggesting, setSuggesting] = useState<
     { step: "idle" } | { step: "loading" } | { step: "error"; message: string }
@@ -762,6 +766,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     setParts([]);
     setLiteParts([]);
     setEditing(null);
+    setDeleted(null);
     setOpenQuran(null);
     setSuggestions({});
     setCheck({ step: "idle" });
@@ -918,6 +923,24 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       }),
     );
     setEditing(null);
+    setDeleted(null);
+  }
+
+  // Supprime le mot en cours de correction (mot ajouté par erreur), avec un espace.
+  // Le texte d'avant est gardé pour pouvoir rétablir le mot.
+  function deleteWord() {
+    if (!editing) return;
+    const { part, target } = editing;
+    setDeleted({ word: removeMarks(editedWord(editing)), parts });
+    setParts((previous) =>
+      previous.map((text, index) => {
+        if (index !== part) return text;
+        return "n" in target
+          ? removeMark(text, target.n)
+          : removeRange(text, target.start, target.end);
+      }),
+    );
+    setEditing(null);
   }
 
   // Demande à l'IA quelques mots possibles pour le mot en cours de correction,
@@ -1045,6 +1068,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           )}
           <button type="button" onClick={() => setEditing(null)} className="px-2 py-1 text-stone-500">
             Annuler
+          </button>
+        </span>
+        <span dir="ltr" className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm">
+          <span className="text-stone-600">Mot en trop ?</span>
+          <button
+            type="button"
+            onClick={deleteWord}
+            className="rounded border border-red-300 bg-red-50 px-3 py-1 text-red-700 hover:bg-red-100"
+          >
+            🗑 Supprimer ce mot
           </button>
         </span>
       </span>
@@ -1837,6 +1870,37 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               <p className="mt-1 text-sm text-amber-700">
                 Texte non relu : il peut contenir des erreurs de transcription ou de harakat.
               </p>
+              {deleted && (
+                <p
+                  role="status"
+                  className="no-print fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-800 shadow-lg"
+                >
+                  <span>
+                    Mot supprimé : <bdi className="font-arabic text-lg">{deleted.word}</bdi>
+                  </span>
+                  <span className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParts(deleted.parts);
+                        setEditing(null);
+                        setDeleted(null);
+                      }}
+                      className="rounded bg-brand-700 px-3 py-1 text-white hover:bg-brand-800"
+                    >
+                      Rétablir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleted(null)}
+                      aria-label="Fermer"
+                      className="px-2 py-1 text-stone-500"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </p>
+              )}
               {subMode && subReport && subReport.before > 0 && (
                 <p className="no-print mt-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-2 text-sm text-brand-900">
                   Contrôle des mots : {subReport.before.toLocaleString("fr-FR")} mots dans les

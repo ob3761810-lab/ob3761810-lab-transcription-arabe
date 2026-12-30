@@ -179,3 +179,24 @@ test("correction d'un mot ordinaire (non signalé) : il devient « corrigé »",
   assert.equal(corrected, "قَالَ الشَّيْخُ: ⟨الْعِلْمَ⟩ نُورٌ");
   assert.equal(splitMarks(corrected)[1].kind, "fixed");
 });
+
+// Suppression d'un mot ajouté par erreur (fenêtre de correction, « Supprimer ce mot »).
+test("suppression d'un mot : le mot et un seul espace disparaissent, la ponctuation reste", async () => {
+  const { removeRange, removeMark, splitWords } = await import("../lib/text.ts");
+  const at = (text, word) => text.indexOf(word);
+  const text = "قَالَ الشَّيْخُ هُنَا رَحِمَهُ اللَّهُ";
+  const extra = at(text, "هُنَا");
+  assert.equal(removeRange(text, extra, extra + "هُنَا".length), "قَالَ الشَّيْخُ رَحِمَهُ اللَّهُ");
+  // Dernier mot de la phrase, suivi d'une ponctuation : l'espace d'avant est retiré.
+  const ponct = "قَالَ الشَّيْخُ هُنَا، ثُمَّ";
+  const p = at(ponct, "هُنَا");
+  assert.equal(removeRange(ponct, p, p + "هُنَا".length), "قَالَ الشَّيْخُ، ثُمَّ");
+  // Mot marqué (à vérifier ⟦ ⟧ ou corrigé ⟨ ⟩) : supprimé avec ses marques, les autres restent.
+  const marked = "قَالَ ⟦هُنَا⟧ الشَّيْخُ ⟨رَحِمَهُ⟩ اللَّهُ";
+  assert.equal(removeMark(marked, 0), "قَالَ الشَّيْخُ ⟨رَحِمَهُ⟩ اللَّهُ");
+  assert.equal(removeMark(marked, 1), "قَالَ ⟦هُنَا⟧ الشَّيْخُ اللَّهُ");
+  // Position d'un mot ordinaire telle que la page la donne (splitWords).
+  const word = splitWords(text).filter((piece) => piece.word)[2];
+  assert.equal(word.text, "هُنَا");
+  assert.equal(removeRange(text, word.start, word.start + word.text.length), "قَالَ الشَّيْخُ رَحِمَهُ اللَّهُ");
+});
