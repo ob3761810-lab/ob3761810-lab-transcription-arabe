@@ -60,6 +60,14 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
     repères « — Page N — » et le titre du PDF et du Word gardent les vrais numéros
     (« Texte avec harakat (pages 12 à 15) »).
 
+11. Onglets séparés : le texte obtenu et les messages de progression ne s'affichent que dans l'onglet qui
+    les a produits (`resultSource`) ; les autres onglets restent vides. En revenant dans l'onglet, on
+    retrouve son texte, sauf si un nouveau travail a été lancé dans un autre onglet (il le remplace).
+12. Bouton « Arrêter » pendant la préparation, la transcription, l'ajout des harakat ou le nettoyage des
+    sous-titres : l'envoi en cours est coupé (`AbortController`), l'attente « Google saturé » aussi.
+    Les parties déjà faites sont gardées ; message « … arrêté : N partie(s) sur T » avec « Reprendre ».
+    Après un arrêt, le texte obtenu peut être traduit et téléchargé (PDF, Word).
+
 Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Facebook, TikTok) pour le redonner à l'utilisateur.
 
 ## Choix techniques
