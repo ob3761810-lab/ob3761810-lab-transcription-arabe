@@ -50,6 +50,11 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
     paragraphe reste un seul bloc), vers en deux hémistiches côte à côte (sadr à droite, ʿajuz à gauche,
     en gras), notes de bas de page. Numéros de page et traits décoratifs ignorés. Même mise en page à
     l'écran, dans le Word (tableau sans bordure pour les vers) et dans le PDF.
+    Pages à vocaliser : « Tout le document » (par défaut) ou « Certaines pages seulement », de la page …
+    à la page … (numéros du lecteur PDF, la 1re page du fichier = page 1 ; « à la page » vide = une seule
+    page). Le nombre de pages est lu dans le navigateur. Seules ces pages sont envoyées à Google ; les
+    repères « — Page N — » et le titre du PDF et du Word gardent les vrais numéros
+    (« Texte avec harakat (pages 12 à 15) »).
 
 Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Facebook, TikTok) pour le redonner à l'utilisateur.
 
@@ -62,7 +67,8 @@ Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Faceboo
   et propose à l'utilisateur de passer en version légère.
 - Le fichier est préparé dans le navigateur (`lib/audio.ts`) : son extrait, mono 16 kHz, découpé en
   extraits de 2 minutes (limite de 4,5 Mo par envoi sur Vercel). Aucun fichier n'est stocké.
-- PDF déposé : découpé dans le navigateur en paquets de 3 pages (bibliothèque `pdf-lib`, `lib/pdf.ts`).
+- PDF déposé : découpé dans le navigateur en paquets de 3 pages (bibliothèque `pdf-lib`, `lib/pdf.ts`),
+  seulement les pages choisies (`splitPdf(file, { first, last })`, `countPdfPages`).
   Pour chaque paquet, deux demandes à Gemini : 1. structure des pages en JSON imposé (`readPdfStructure` :
   titre, paragraphe, vers « sadr *** ʿajuz » dans un seul champ, note), texte recopié sans harakat
   ajoutées ; vers répétés par l'IA retirés, deux vers réunis séparés ; 2. harakat bloc par

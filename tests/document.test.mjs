@@ -266,3 +266,24 @@ test("partie à transcrire : heures tapées par l'utilisateur", async () => {
   assert.equal(parseClock("12h30"), 750);
   for (const wrong of ["", "abc", "12:75", "1:2:3:4", "-5"]) assert.equal(parseClock(wrong), null, wrong);
 });
+
+// Choix des pages d'un PDF (lib/pdf.ts) : seules les pages demandées sont envoyées,
+// avec leurs vrais numéros, en paquets de 3 pages au plus.
+test("PDF : seules les pages choisies sont découpées, avec leurs vrais numéros", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const { countPdfPages, splitPdf } = await import("../lib/pdf.ts");
+  const document = await PDFDocument.create();
+  for (let i = 0; i < 20; i++) document.addPage([200, 200]);
+  const file = new Blob([await document.save()], { type: "application/pdf" });
+
+  assert.equal(await countPdfPages(file), 20);
+  const pages = (chunks) => chunks.map(({ firstPage, lastPage }) => [firstPage, lastPage]);
+  assert.deepEqual(pages(await splitPdf(file, { first: 12, last: 12 })), [[12, 12]]);
+  assert.deepEqual(pages(await splitPdf(file, { first: 12, last: 16 })), [[12, 14], [15, 16]]);
+  // Fin au-delà du document : on s'arrête à la dernière page.
+  assert.deepEqual(pages(await splitPdf(file, { first: 19, last: 40 })), [[19, 20]]);
+  // Sans choix : tout le document, comme avant.
+  assert.equal((await splitPdf(file)).length, 7);
+  const one = await PDFDocument.load(await (await splitPdf(file, { first: 5, last: 5 }))[0].blob.arrayBuffer());
+  assert.equal(one.getPageCount(), 1);
+});
