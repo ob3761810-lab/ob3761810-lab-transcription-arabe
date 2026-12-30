@@ -52,6 +52,7 @@ type Status =
   | { step: "preparing" }
   | { step: "transcribing"; part: number; total: number; waiting: Wait }
   | { step: "done" }
+  | { step: "stopped"; done: number; total: number }
   | { step: "error"; message: string; canResume: boolean };
 
 // Pourquoi la page attend avant un nouvel essai (rien = elle n'attend pas).
@@ -331,6 +332,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Travail en cours, pour le bouton « Reprendre » : fichier audio/vidéo/PDF/texte, ou sous-titres.
   const job = useRef<"media" | "subtitles">("media");
   const [status, setStatus] = useState<Status>({ step: "idle" });
+  // Onglet qui a produit le texte affiché (null : aucun). Le texte et les messages de progression
+  // ne s'affichent que dans cet onglet : les autres onglets restent vides.
+  const [resultSource, setResultSource] = useState<"fichier" | "texte" | "soustitres" | null>(
+    null,
+  );
+  // Bouton « Arrêter » : demande d'arrêt, et coupure des envois en cours vers le serveur.
+  const stopRequested = useRef(false);
+  const aborter = useRef<AbortController | null>(null);
   // Texte de chaque partie de 2 minutes (la partie n commence à n × 2 minutes).
   const [parts, setParts] = useState<string[]>([]);
   // Pour chaque partie : vrai si elle a été transcrite par le modèle de secours (plus léger).
@@ -399,7 +408,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     }
   }, []);
 
-  const transcript = parts.filter((text) => text.trim() !== "").join("\n");
+  // Texte affiché seulement dans l'onglet qui l'a produit.
+  const transcript =
+    resultSource === source ? parts.filter((text) => text.trim() !== "").join("\n") : "";
   const hasQuran = parts.some((text) => text.includes("⟪on|"));
   const doubtCount = countDoubts(transcript);
 
@@ -492,7 +503,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           ? wholePdf || pageSelection.range !== null
           : vocalizeOnly || wholeFile || selection.range !== null);
   // Deux colonnes (texte à gauche, lecteur à droite) seulement quand il y a du texte à afficher.
-  const sideBySide = showPlayer && parts.some((text) => text.trim() !== "");
+  const sideBySide = showPlayer && transcript !== "";
 
   if (!ready) {
     return (
@@ -501,6 +512,25 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         ajoutée.
       </p>
     );
+  }
+
+  // Prépare un nouveau travail (ou sa reprise) : rien n'est arrêté, nouvelle coupure possible.
+  function startWork() {
+    stopRequested.current = false;
+    aborter.current = new AbortController();
+  }
+
+  // Bouton « Arrêter » : coupe l'envoi en cours ; les parties déjà faites sont gardées.
+  function stopWork() {
+    stopRequested.current = true;
+    aborter.current?.abort();
+  }
+
+  // Après une erreur : si l'utilisateur a demandé l'arrêt, on l'indique simplement (vrai).
+  function showStopped(total: number): boolean {
+    if (!stopRequested.current) return false;
+    setStatus({ step: "stopped", done: nextPart.current, total });
+    return true;
   }
 
   // Transcrit un extrait. Si Google est saturé (limite gratuite ou surcharge),
@@ -517,6 +547,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const response = await fetch(`/api/transcribe?version=${used}${pageQuery}`, {
         method: "POST",
         body: chunk,
+        signal: aborter.current?.signal,
       });
       if (response.ok) return response.json();
       const retryable = response.status === 429 || response.status === 503;
@@ -526,9 +557,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const reason = response.status === 429 ? "limite" : "surcharge";
       setStatus({ step: "transcribing", part, total, waiting: reason });
       // On attend avant de réessayer, sauf si l'utilisateur change de version entre-temps.
-      for (let second = 0; second < RETRY_SECONDS && versionRef.current === used; second++) {
+      for (
+        let second = 0;
+        second < RETRY_SECONDS && versionRef.current === used && !stopRequested.current;
+        second++
+      ) {
         await wait(1);
       }
+      if (stopRequested.current) throw new Error("arrêt");
       setStatus({ step: "transcribing", part, total, waiting: null });
     }
   }
@@ -553,9 +589,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         total,
         waiting: response.status === 429 ? "limite" : "surcharge",
       });
-      for (let second = 0; second < RETRY_SECONDS && versionRef.current === used; second++) {
+      for (
+        let second = 0;
+        second < RETRY_SECONDS && versionRef.current === used && !stopRequested.current;
+        second++
+      ) {
         await wait(1);
       }
+      if (stopRequested.current) throw new Error("arrêt");
       setStatus({ step: "transcribing", part, total, waiting: null });
     }
   }
@@ -577,6 +618,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     const { texts } = await withRetry<{ texts: unknown }>(part, total, (version) =>
       fetch("/api/vocalize", {
         method: "POST",
+        signal: aborter.current?.signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ texts: sent, version }),
       }),
@@ -598,6 +640,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     const total = subChunks.current.length;
     try {
       for (let i = nextPart.current; i < total; i++) {
+        if (stopRequested.current) throw new Error("arrêt");
         setStatus({ step: "transcribing", part: i + 1, total, waiting: null });
         const chunk = subChunks.current[i];
         const original = chunk.map((word) => word.text);
@@ -609,6 +652,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           const { text: answer } = await withRetry(i + 1, total, (version) =>
             fetch("/api/format", {
               method: "POST",
+              signal: aborter.current?.signal,
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ text: original.join(" "), version }),
             }),
@@ -634,11 +678,13 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         try {
           const response = await fetch("/api/quran", {
             method: "POST",
+            signal: aborter.current?.signal,
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ text }),
           });
           if (response.ok) finalText = (await response.json()).text;
         } catch (error) {
+          if (stopRequested.current) throw error;
           console.error(error);
         }
         setParts((previous) => [...previous.slice(0, i), finalText]);
@@ -660,6 +706,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       }
       setStatus({ step: "done" });
     } catch (error) {
+      if (showStopped(total)) return;
       console.error(error);
       const done = `${nextPart.current} partie(s) sur ${total} traitée(s).`;
       setStatus({
@@ -713,6 +760,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
 
   // « Reprendre » : continue le travail interrompu (transcription ou sous-titres).
   function resume() {
+    startWork();
     if (job.current === "subtitles") processSubtitleChunks();
     else transcribeRemainingParts();
   }
@@ -724,6 +772,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     const collected = parts.slice(0, nextPart.current);
     try {
       for (let i = nextPart.current; i < total; i++) {
+        if (stopRequested.current) throw new Error("arrêt");
         setStatus({ step: "transcribing", part: i + 1, total, waiting: null });
         const { text, lite, unvocalized = 0 } = await transcribePart(chunks.current[i], i + 1, total);
         let partText = text;
@@ -747,6 +796,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       setStatus({ step: "done" });
       await proofread(collected);
     } catch (error) {
+      if (showStopped(total)) return;
       console.error(error);
       const done = `${nextPart.current} partie(s) sur ${total} transcrite(s).`;
       setStatus({
@@ -763,6 +813,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   async function handleTranscribe(event: React.FormEvent) {
     event.preventDefault();
     if (!canStart) return;
+    startWork();
+    setResultSource(source);
     setParts([]);
     setLiteParts([]);
     setEditing(null);
@@ -833,6 +885,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       return;
     }
 
+    // Arrêt demandé pendant la préparation du fichier : rien n'a été envoyé.
+    if (showStopped(chunks.current.length)) return;
     await transcribeRemainingParts();
   }
 
@@ -1388,7 +1442,6 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               disabled={busy}
               onClick={() => {
                 setSource(value);
-                setStatus({ step: "idle" });
               }}
               className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap sm:px-4 ${
                 source === value ? "bg-brand-700 text-white" : "text-stone-700 hover:bg-stone-100"
@@ -1781,9 +1834,20 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         )}
 
         <div className="min-w-0 lg:order-1">
+          {/* Messages de progression : seulement dans l'onglet du travail en cours. */}
+          {resultSource === source && (
           <div className="no-print">
             {status.step === "preparing" && (
-              <p className="mt-6 text-stone-700">Préparation du fichier…</p>
+              <p className="mt-6 text-stone-700">
+                Préparation du fichier…
+                <button
+                  type="button"
+                  onClick={stopWork}
+                  className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
+                >
+                  ■ Arrêter
+                </button>
+              </p>
             )}
             {status.step === "transcribing" && (
               <p className="mt-6 text-stone-700">
@@ -1808,7 +1872,32 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                     Passer en version légère
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={stopWork}
+                  className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
+                >
+                  ■ Arrêter
+                </button>
               </p>
+            )}
+            {status.step === "stopped" && (
+              <div className="mt-6 rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-stone-800">
+                <p>
+                  {subMode ? "Nettoyage arrêté" : textMode || pdfMode ? "Ajout des harakat arrêté" : "Transcription arrêtée"}{" "}
+                  : {status.done} partie(s) sur {status.total} terminée(s).
+                  {status.done > 0 && " Le texte déjà obtenu est gardé ci-dessous."}
+                </p>
+                {status.done < status.total && status.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={resume}
+                    className="mt-3 rounded-lg bg-brand-700 px-4 py-2 font-medium text-white hover:bg-brand-800"
+                  >
+                    Reprendre
+                  </button>
+                )}
+              </div>
             )}
             {status.step === "error" && (
               <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
@@ -1839,6 +1928,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               </div>
             )}
           </div>
+          )}
 
           {transcript && (
             <div id="document" className="mt-8">
@@ -1994,7 +2084,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   </button>
                 ))}
               </div>
-              {subMode && status.step === "done" && freeEdit === null && (
+              {subMode && (status.step === "done" || status.step === "stopped") && freeEdit === null && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2104,7 +2194,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             </div>
           )}
 
-          {status.step === "done" && transcript && (
+          {(status.step === "done" || status.step === "stopped") && transcript && (
             <div className="no-print mt-8 space-y-4">
               <div>
                 <p className="font-medium text-stone-900">Traduire en :</p>
