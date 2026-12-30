@@ -182,14 +182,23 @@ function compare(a: string, b: string): Comparison {
 // `lineStart` : premier mot de sa ligne (rien d'autre que des signes ou des chiffres avant lui).
 type Token = { norm: string; start: number; end: number; lineStart: boolean };
 
+// Écriture coranique (rasm ʿuthmani) en un seul mot, que le fichier Tanzil écrit en deux :
+// « يَٰٓأَيُّهَا » (يأيها) = « يَا أَيُّهَا ». Le mot du texte compte alors pour les deux.
+const JOINED: Record<string, string[]> = {
+  يايها: ["يا", "ايها"],
+  ياايها: ["يا", "ايها"],
+};
+
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   for (const match of text.matchAll(ARABIC_WORD)) {
     const norm = normalize(match[0]);
     if (!norm) continue;
     const start = match.index;
+    const end = start + match[0].length;
     const before = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
-    tokens.push({ norm, start, end: start + match[0].length, lineStart: !/\p{L}/u.test(before) });
+    const lineStart = !/\p{L}/u.test(before);
+    for (const part of JOINED[norm] ?? [norm]) tokens.push({ norm: part, start, end, lineStart });
   }
   return tokens;
 }
@@ -416,6 +425,19 @@ export function findPassages(text: string): Passage[] {
     }
   }
   return passages;
+}
+
+// Texte surtout coranique : au moins 60 % de ses mots appartiennent à des passages reconnus
+// (mêmes règles de sécurité que le remplacement). Sert à repérer un verset pris pour un vers.
+export function isMostlyQuran(text: string): boolean {
+  const count = (value: string) => value.split(/\s+/).filter((word) => /[\u0600-\u06FF]/.test(word)).length;
+  const total = count(text);
+  if (total < 4) return false;
+  const covered = findPassages(text).reduce(
+    (sum, passage) => sum + count(text.slice(passage.start, passage.end)),
+    0,
+  );
+  return covered >= total * 0.6;
 }
 
 // Caractères interdits à l'intérieur d'un passage marqué.

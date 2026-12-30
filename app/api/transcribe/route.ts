@@ -3,7 +3,13 @@
 // Rien n'est conservé : l'extrait est transmis à Gemini puis oublié.
 
 import { NextResponse } from "next/server";
-import { applyVocalized, blockTexts, pagesToText, parseStructure } from "@/lib/document";
+import {
+  applyVocalized,
+  blockTexts,
+  pagesToText,
+  parseStructure,
+  quranVersesToProse,
+} from "@/lib/document";
 import {
   BusyError,
   RateLimitError,
@@ -14,7 +20,7 @@ import {
   vocalizeText,
   type Version,
 } from "@/lib/gemini";
-import { replaceQuranInBlocks, replaceQuranPassages } from "@/lib/quran";
+import { isMostlyQuran, replaceQuranInBlocks, replaceQuranPassages } from "@/lib/quran";
 import { toParagraphs } from "@/lib/text";
 
 export const maxDuration = 300;
@@ -51,10 +57,17 @@ async function readPdf(
   first: number,
   last: number,
 ): Promise<{ text: string; unvocalized: number }> {
-  const pages = parseStructure(
+  const structure = parseStructure(
     await twice(() => readPdfStructure(pdf, version, first, last)),
     first,
   );
+  // Versets du Coran pris pour des vers de poésie : remis en paragraphe (puis texte officiel).
+  let pages = structure;
+  try {
+    pages = quranVersesToProse(structure, isMostlyQuran);
+  } catch (error) {
+    console.error(error);
+  }
   let result = { pages, failed: 0 };
   const texts = blockTexts(pages);
   if (texts.length > 0) {

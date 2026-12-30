@@ -76,6 +76,42 @@ export function parseStructure(data: unknown, firstPage: number): DocPage[] {
   });
 }
 
+// Versets du Coran pris par l'IA pour des vers de poésie (versets courts, centrés, écrits dans une
+// police coranique ornée) : un « vers » qui contient ﴿ ﴾ ou dont le texte est surtout coranique
+// (`isQuran`, d'après le fichier Tanzil) redevient un paragraphe, dans l'ordre de lecture (moitié
+// droite puis moitié gauche). Plusieurs lignes de suite ainsi corrigées forment un seul paragraphe,
+// comme dans le livre. Les vrais vers ne changent pas. Aucun mot n'est perdu.
+export function quranVersesToProse(
+  pages: DocPage[],
+  isQuran: (text: string) => boolean,
+): DocPage[] {
+  return pages.map((page) => {
+    const blocks: DocBlock[] = [];
+    let previousWasQuran = false;
+    for (const block of page.blocks) {
+      if (block.type !== "vers") {
+        blocks.push(block);
+        previousWasQuran = false;
+        continue;
+      }
+      const text = [block.sadr, block.ajuz].filter(Boolean).join(" ");
+      if (!/[﴿﴾]/.test(text) && !isQuran(text)) {
+        blocks.push(block);
+        previousWasQuran = false;
+        continue;
+      }
+      const previous = blocks[blocks.length - 1];
+      if (previousWasQuran && previous?.type === "paragraphe") {
+        previous.text = `${previous.text} ${text}`;
+      } else {
+        blocks.push({ type: "paragraphe", text });
+      }
+      previousWasQuran = true;
+    }
+    return { ...page, blocks };
+  });
+}
+
 // Marque « *** » écrite par l'IA à la place du grand blanc entre les deux hémistiches.
 const HEMISTICH_GAP = /\s*\*{2,}\s*/;
 
