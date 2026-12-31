@@ -200,3 +200,21 @@ test("suppression d'un mot : le mot et un seul espace disparaissent, la ponctuat
   assert.equal(word.text, "هُنَا");
   assert.equal(removeRange(text, word.start, word.start + word.text.length), "قَالَ الشَّيْخُ رَحِمَهُ اللَّهُ");
 });
+
+// Verset coupé entre deux extraits de 2 minutes (al-Mā'ida 3) : réuni à la fin du premier extrait.
+test("verset coupé entre deux extraits : réuni avant le repère de temps", async () => {
+  const { joinQuranAcross, replaceQuranPassages } = await import("../lib/quran.ts");
+  const first = replaceQuranPassages("وأنزل عليه في ذلك: اليوم أكملت لكم دينكم وأتممت عليكم نعمتي.");
+  const second = replaceQuranPassages("ورضيت لكم الإسلام دينا. قال أبو ذر رضي الله عنه");
+  assert.ok(first.includes("Al-Ma'ida 3"));
+  const [before, after] = joinQuranAcross(first, second);
+  assert.match(before, /^وأنزل عليه في ذلك: ⟪on\|Al-Ma'ida 3[^|]*\|[^|]*الْإِسْلَامَ دِينًا[^|]*\|[^⟫]*⟫\.$/);
+  assert.equal(after, "قال أبو ذر رضي الله عنه");
+  // Morceaux trop courts pour être reconnus seuls de chaque côté.
+  const [a, b] = joinQuranAcross("قال تعالى: قل هو الله", "أحد الله الصمد لم يلد ولم يولد. ثم قال");
+  assert.match(a, /⟪on\|Al-Ikhlas 1-3\|/);
+  assert.equal(b, "ثم قال");
+  // Aucun verset à cheval : textes inchangés.
+  assert.deepEqual(joinQuranAcross(first, "قال أبو ذر رضي الله عنه"), [first, "قال أبو ذر رضي الله عنه"]);
+  assert.deepEqual(joinQuranAcross("قال الشيخ", "ثم ذكر المسألة"), ["قال الشيخ", "ثم ذكر المسألة"]);
+});
