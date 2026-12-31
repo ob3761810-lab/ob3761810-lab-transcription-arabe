@@ -132,6 +132,10 @@ Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Faceboo
   qui contient ﴿ ﴾ ou dont au moins 60 % des mots sont reconnus dans Tanzil (`isMostlyQuran`)
   redevient un paragraphe (`quranVersesToProse` dans `lib/document.ts`, lignes de suite réunies),
   puis reçoit le texte officiel. Écriture coranique en un mot « يأيها » = « يا أيها » (`JOINED`).
+  Verset coupé entre deux extraits audio de 2 minutes : après chaque extrait, `joinQuranAcross`
+  (`lib/quran.ts`, via `/api/quran` avec { previous, next }) prolonge un verset reconnu par les mots
+  libres de l'autre côté de la coupure (ou reconnaît un verset trop court de chaque côté) ; le verset
+  entier va à la fin de l'extrait précédent, avant le repère de temps (comme `joinCutSentence`).
 - Sous-titres : nettoyage sans IA dans `lib/subtitles.ts` (lecture, doublons, paragraphes, morceaux
   d'environ 1 500 mots coupés à une fin de phrase ou au plus long silence, contrôle des mots) ;
   mise en forme par l'IA dans `formatSubtitles` (`lib/gemini.ts`, prompt système strict), via `/api/format` ;

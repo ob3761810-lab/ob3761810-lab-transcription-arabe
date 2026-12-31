@@ -28,22 +28,120 @@ export const SETTINGS = {
 
 // Noms des sourates, dans l'ordre.
 const SURAH_NAMES = [
-  "Al-Fatiha", "Al-Baqara", "Al Imran", "An-Nisa", "Al-Ma'ida", "Al-An'am", "Al-A'raf",
-  "Al-Anfal", "At-Tawba", "Yunus", "Hud", "Yusuf", "Ar-Ra'd", "Ibrahim", "Al-Hijr", "An-Nahl",
-  "Al-Isra", "Al-Kahf", "Maryam", "Ta-Ha", "Al-Anbiya", "Al-Hajj", "Al-Mu'minun", "An-Nur",
-  "Al-Furqan", "Ash-Shu'ara", "An-Naml", "Al-Qasas", "Al-Ankabut", "Ar-Rum", "Luqman",
-  "As-Sajda", "Al-Ahzab", "Saba", "Fatir", "Ya-Sin", "As-Saffat", "Sad", "Az-Zumar", "Ghafir",
-  "Fussilat", "Ash-Shura", "Az-Zukhruf", "Ad-Dukhan", "Al-Jathiya", "Al-Ahqaf", "Muhammad",
-  "Al-Fath", "Al-Hujurat", "Qaf", "Adh-Dhariyat", "At-Tur", "An-Najm", "Al-Qamar", "Ar-Rahman",
-  "Al-Waqi'a", "Al-Hadid", "Al-Mujadila", "Al-Hashr", "Al-Mumtahana", "As-Saff", "Al-Jumu'a",
-  "Al-Munafiqun", "At-Taghabun", "At-Talaq", "At-Tahrim", "Al-Mulk", "Al-Qalam", "Al-Haqqa",
-  "Al-Ma'arij", "Nuh", "Al-Jinn", "Al-Muzzammil", "Al-Muddaththir", "Al-Qiyama", "Al-Insan",
-  "Al-Mursalat", "An-Naba", "An-Nazi'at", "Abasa", "At-Takwir", "Al-Infitar", "Al-Mutaffifin",
-  "Al-Inshiqaq", "Al-Buruj", "At-Tariq", "Al-A'la", "Al-Ghashiya", "Al-Fajr", "Al-Balad",
-  "Ash-Shams", "Al-Layl", "Ad-Duha", "Ash-Sharh", "At-Tin", "Al-Alaq", "Al-Qadr", "Al-Bayyina",
-  "Az-Zalzala", "Al-Adiyat", "Al-Qari'a", "At-Takathur", "Al-Asr", "Al-Humaza", "Al-Fil",
-  "Quraysh", "Al-Ma'un", "Al-Kawthar", "Al-Kafirun", "An-Nasr", "Al-Masad", "Al-Ikhlas",
-  "Al-Falaq", "An-Nas",
+  "Al-Fatiha",
+  "Al-Baqara",
+  "Al Imran",
+  "An-Nisa",
+  "Al-Ma'ida",
+  "Al-An'am",
+  "Al-A'raf",
+  "Al-Anfal",
+  "At-Tawba",
+  "Yunus",
+  "Hud",
+  "Yusuf",
+  "Ar-Ra'd",
+  "Ibrahim",
+  "Al-Hijr",
+  "An-Nahl",
+  "Al-Isra",
+  "Al-Kahf",
+  "Maryam",
+  "Ta-Ha",
+  "Al-Anbiya",
+  "Al-Hajj",
+  "Al-Mu'minun",
+  "An-Nur",
+  "Al-Furqan",
+  "Ash-Shu'ara",
+  "An-Naml",
+  "Al-Qasas",
+  "Al-Ankabut",
+  "Ar-Rum",
+  "Luqman",
+  "As-Sajda",
+  "Al-Ahzab",
+  "Saba",
+  "Fatir",
+  "Ya-Sin",
+  "As-Saffat",
+  "Sad",
+  "Az-Zumar",
+  "Ghafir",
+  "Fussilat",
+  "Ash-Shura",
+  "Az-Zukhruf",
+  "Ad-Dukhan",
+  "Al-Jathiya",
+  "Al-Ahqaf",
+  "Muhammad",
+  "Al-Fath",
+  "Al-Hujurat",
+  "Qaf",
+  "Adh-Dhariyat",
+  "At-Tur",
+  "An-Najm",
+  "Al-Qamar",
+  "Ar-Rahman",
+  "Al-Waqi'a",
+  "Al-Hadid",
+  "Al-Mujadila",
+  "Al-Hashr",
+  "Al-Mumtahana",
+  "As-Saff",
+  "Al-Jumu'a",
+  "Al-Munafiqun",
+  "At-Taghabun",
+  "At-Talaq",
+  "At-Tahrim",
+  "Al-Mulk",
+  "Al-Qalam",
+  "Al-Haqqa",
+  "Al-Ma'arij",
+  "Nuh",
+  "Al-Jinn",
+  "Al-Muzzammil",
+  "Al-Muddaththir",
+  "Al-Qiyama",
+  "Al-Insan",
+  "Al-Mursalat",
+  "An-Naba",
+  "An-Nazi'at",
+  "Abasa",
+  "At-Takwir",
+  "Al-Infitar",
+  "Al-Mutaffifin",
+  "Al-Inshiqaq",
+  "Al-Buruj",
+  "At-Tariq",
+  "Al-A'la",
+  "Al-Ghashiya",
+  "Al-Fajr",
+  "Al-Balad",
+  "Ash-Shams",
+  "Al-Layl",
+  "Ad-Duha",
+  "Ash-Sharh",
+  "At-Tin",
+  "Al-Alaq",
+  "Al-Qadr",
+  "Al-Bayyina",
+  "Az-Zalzala",
+  "Al-Adiyat",
+  "Al-Qari'a",
+  "At-Takathur",
+  "Al-Asr",
+  "Al-Humaza",
+  "Al-Fil",
+  "Quraysh",
+  "Al-Ma'un",
+  "Al-Kawthar",
+  "Al-Kafirun",
+  "An-Nasr",
+  "Al-Masad",
+  "Al-Ikhlas",
+  "Al-Falaq",
+  "An-Nas",
 ];
 
 // Isti'adha : formule dite avant la récitation, ce n'est pas un verset (pas de référence).
@@ -79,7 +177,12 @@ type Word = {
   basmala: boolean; // fait partie de la basmala placée en tête du verset 1 d'une sourate
 };
 
-type Verse = { surah: number; ayah: number; words: number; basmalaWords: number };
+type Verse = {
+  surah: number;
+  ayah: number;
+  words: number;
+  basmalaWords: number;
+};
 
 type Corpus = {
   words: Word[];
@@ -94,7 +197,10 @@ const BASMALA_NORM = ["بسم", "الله", "الرحمن", "الرحيم"];
 // Charge le fichier Tanzil une seule fois, puis le garde en mémoire.
 function loadCorpus(): Corpus {
   if (corpus) return corpus;
-  const file = readFileSync(join(process.cwd(), "data", "quran-simple.txt"), "utf8");
+  const file = readFileSync(
+    join(process.cwd(), "data", "quran-simple.txt"),
+    "utf8",
+  );
   const words: Word[] = [];
   const verses: Verse[] = [];
 
@@ -198,7 +304,8 @@ function tokenize(text: string): Token[] {
     const end = start + match[0].length;
     const before = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
     const lineStart = !/\p{L}/u.test(before);
-    for (const part of JOINED[norm] ?? [norm]) tokens.push({ norm: part, start, end, lineStart });
+    for (const part of JOINED[norm] ?? [norm])
+      tokens.push({ norm: part, start, end, lineStart });
   }
   return tokens;
 }
@@ -224,7 +331,8 @@ function extend(
 ): { t: number; q: number; exact: number; errors: number } {
   let exact = 0;
   let errors = 0;
-  const inText = (i: number) => (step === 1 ? i < tokens.length : i >= textLimit);
+  const inText = (i: number) =>
+    step === 1 ? i < tokens.length : i >= textLimit;
   const inQuran = (i: number) => i >= 0 && i < words.length;
   const same = (ti: number, qi: number) =>
     inText(ti) && inQuran(qi) && compare(tokens[ti].norm, words[qi].norm);
@@ -262,7 +370,11 @@ function extend(
 }
 
 // Meilleur alignement qui commence au mot `t` du texte (ou un peu avant, sans dépasser `floor`).
-function bestAlignmentAt(tokens: Token[], t: number, floor: number): Alignment | null {
+function bestAlignmentAt(
+  tokens: Token[],
+  t: number,
+  floor: number,
+): Alignment | null {
   const { words, trigrams } = loadCorpus();
   if (t + 2 >= tokens.length) return null;
   const key = `${tokens[t].norm} ${tokens[t + 1].norm} ${tokens[t + 2].norm}`;
@@ -280,7 +392,10 @@ function bestAlignmentAt(tokens: Token[], t: number, floor: number): Alignment |
     };
     const length = candidate.quranEnd - candidate.quranStart;
     const bestLength = best ? best.quranEnd - best.quranStart : -1;
-    if (length > bestLength || (length === bestLength && best && candidate.errors < best.errors)) {
+    if (
+      length > bestLength ||
+      (length === bestLength && best && candidate.errors < best.errors)
+    ) {
       best = candidate;
     }
   }
@@ -311,7 +426,8 @@ function reference(start: number, end: number): string {
   if (first.surah !== last.surah) {
     return `${surahName(first.surah)} ${first.ayah} – ${surahName(last.surah)} ${last.ayah}`;
   }
-  const ayahs = first.ayah === last.ayah ? `${first.ayah}` : `${first.ayah}-${last.ayah}`;
+  const ayahs =
+    first.ayah === last.ayah ? `${first.ayah}` : `${first.ayah}-${last.ayah}`;
   return `${surahName(first.surah)} ${ayahs}`;
 }
 
@@ -323,7 +439,8 @@ function fullVerses(start: number, end: number): number {
     const covered = words
       .slice(start, end + 1)
       .filter((word) => word.verse === v && !word.basmala).length;
-    if (covered === verses[v].words - verses[v].basmalaWords && covered > 0) count++;
+    if (covered === verses[v].words - verses[v].basmalaWords && covered > 0)
+      count++;
   }
   return count;
 }
@@ -348,7 +465,10 @@ function accept(alignment: Alignment, lineStart: boolean): Passage | null {
   // Basmala : remplacée seulement si elle est seule sur sa ligne ou en tête de ligne (titre, début
   // de bloc), et écrite exactement. Citée au milieu d'une phrase (« متبركاً بإسم الله الرحمن الرحيم »),
   // elle reste telle que l'auteur l'a écrite.
-  if (n === BASMALA_NORM.length && BASMALA_NORM.every((word, i) => words[qs + i].norm === word)) {
+  if (
+    n === BASMALA_NORM.length &&
+    BASMALA_NORM.every((word, i) => words[qs + i].norm === word)
+  ) {
     return lineStart && alignment.errors === 0 && alignment.exact === n
       ? { start: 0, end: 0, reference: "Basmala", official }
       : null;
@@ -356,8 +476,15 @@ function accept(alignment: Alignment, lineStart: boolean): Passage | null {
 
   if (n < SETTINGS.minWords) return null;
   // Passage court : uniquement s'il est exactement identique (aucune lettre changée).
-  if (n < SETTINGS.exactBelow && (alignment.exact !== n || alignment.errors > 0)) return null;
-  if (alignment.exact < Math.max(SETTINGS.minWords, Math.ceil(n * SETTINGS.minExactRatio))) {
+  if (
+    n < SETTINGS.exactBelow &&
+    (alignment.exact !== n || alignment.errors > 0)
+  )
+    return null;
+  if (
+    alignment.exact <
+    Math.max(SETTINGS.minWords, Math.ceil(n * SETTINGS.minExactRatio))
+  ) {
     return null;
   }
   if (alignment.errors > Math.floor(n * SETTINGS.maxErrorRatio)) return null;
@@ -377,11 +504,13 @@ function accept(alignment: Alignment, lineStart: boolean): Passage | null {
     if (found.some((other) => display(other) !== official)) return null;
   }
   // Texte présent à plusieurs endroits : référence du premier, avec le nombre d'autres.
-  const others = found.length > 1 ? ` (et ${found.length - 1} autre(s) endroit(s))` : "";
+  const others =
+    found.length > 1 ? ` (et ${found.length - 1} autre(s) endroit(s))` : "";
   return {
     start: 0,
     end: 0,
-    reference: reference(qs, qe) + (complete === 0 ? " (extrait)" : "") + others,
+    reference:
+      reference(qs, qe) + (complete === 0 ? " (extrait)" : "") + others,
     official,
   };
 }
@@ -389,9 +518,7 @@ function accept(alignment: Alignment, lineStart: boolean): Passage | null {
 // L'isti'adha (أعوذ بالله من الشيطان الرجيم) au mot `t` ?
 const ISTIADHA_NORM = ["اعوذ", "بالله", "من", "الشيطان", "الرجيم"];
 function istiadhaAt(tokens: Token[], t: number): boolean {
-  return ISTIADHA_NORM.every(
-    (word, i) => tokens[t + i]?.norm === word,
-  );
+  return ISTIADHA_NORM.every((word, i) => tokens[t + i]?.norm === word);
 }
 
 // Trouve tous les passages coraniques d'un texte.
@@ -399,7 +526,7 @@ export function findPassages(text: string): Passage[] {
   const tokens = tokenize(text);
   const passages: Passage[] = [];
   let floor = 0; // on ne revient jamais sur un passage déjà trouvé
-  for (let t = 0; t < tokens.length; ) {
+  for (let t = 0; t < tokens.length;) {
     if (tokens[t].lineStart && istiadhaAt(tokens, t)) {
       const last = t + ISTIADHA_NORM.length - 1;
       passages.push({
@@ -412,7 +539,8 @@ export function findPassages(text: string): Passage[] {
       continue;
     }
     const alignment = bestAlignmentAt(tokens, t, floor);
-    const passage = alignment && accept(alignment, tokens[alignment.textStart].lineStart);
+    const passage =
+      alignment && accept(alignment, tokens[alignment.textStart].lineStart);
     if (alignment && passage) {
       passages.push({
         ...passage,
@@ -430,7 +558,8 @@ export function findPassages(text: string): Passage[] {
 // Texte surtout coranique : au moins 60 % de ses mots appartiennent à des passages reconnus
 // (mêmes règles de sécurité que le remplacement). Sert à repérer un verset pris pour un vers.
 export function isMostlyQuran(text: string): boolean {
-  const count = (value: string) => value.split(/\s+/).filter((word) => /[\u0600-\u06FF]/.test(word)).length;
+  const count = (value: string) =>
+    value.split(/\s+/).filter((word) => /[\u0600-\u06FF]/.test(word)).length;
   const total = count(text);
   if (total < 4) return false;
   const covered = findPassages(text).reduce(
@@ -441,7 +570,11 @@ export function isMostlyQuran(text: string): boolean {
 }
 
 // Caractères interdits à l'intérieur d'un passage marqué.
-const clean = (value: string) => value.replace(/[⟦⟧⟨⟩⟪⟫|\n]/g, " ").replace(/\s+/g, " ").trim();
+const clean = (value: string) =>
+  value
+    .replace(/[⟦⟧⟨⟩⟪⟫|\n]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 // Remplace chaque passage coranique par le texte officiel, marqué avec sa référence.
 // Le reste du texte n'est pas modifié.
@@ -466,6 +599,144 @@ export function replaceQuranPassages(text: string): string {
 export function replaceQuranInBlocks(text: string): string {
   return text
     .split("\n")
-    .map((line) => (line.startsWith("@@ ") || /^— Page \d+ —$/.test(line.trim()) ? line : replaceQuranPassages(line)))
+    .map((line) =>
+      line.startsWith("@@ ") || /^— Page \d+ —$/.test(line.trim())
+        ? line
+        : replaceQuranPassages(line),
+    )
     .join("\n");
+}
+
+// ---------- Verset coupé entre deux extraits de 2 minutes ----------
+// La détection se fait extrait par extrait : un verset à cheval sur la coupure n'était reconnu
+// qu'en partie (« …وَأَتْمَمْتُ عَلَيْكُمْ نِعْمَتِي » d'un côté, « وَرَضِيتُ لَكُمُ الْإِسْلَامَ دِينًا » de
+// l'autre). On recherche donc le verset de part et d'autre de la coupure, et le verset entier est
+// placé à la fin de l'extrait précédent (avant le repère de temps), comme une phrase coupée.
+
+const CUT = "\u0001"; // repère de la coupure entre les deux extraits (jamais dans un texte)
+const ON_MARK = /⟪on\|([^|⟪⟫]*)\|([^|⟪⟫]*)\|([^|⟪⟫]*)⟫/g;
+const STOP = /[⟪⟫⟦⟧⟨⟩\n]/; // le texte libre autour d'un verset s'arrête à une autre marque
+const PUNCTUATION = /^[\s.،,؛:!?؟…»"”'﴾]+/;
+
+// Texte libre qui suit (ou précède) la position, jusqu'à une autre marque ou `maxWords` mots.
+function freeAfter(text: string, from: number, maxWords: number): number {
+  let end = from;
+  let words = 0;
+  while (end < text.length && !STOP.test(text[end])) {
+    if (
+      /\s/.test(text[end]) &&
+      !/\s/.test(text[end - 1] ?? " ") &&
+      ++words >= maxWords
+    )
+      break;
+    end++;
+  }
+  return end;
+}
+function freeBefore(text: string, to: number, maxWords: number): number {
+  let start = to;
+  let words = 0;
+  while (start > 0 && !STOP.test(text[start - 1])) {
+    if (
+      /\s/.test(text[start - 1]) &&
+      !/\s/.test(text[start] ?? " ") &&
+      ++words >= maxWords
+    )
+      break;
+    start--;
+  }
+  return start;
+}
+
+// Remplace text[from, to) par le verset `passage`. Si la coupure était dans ce morceau, le verset
+// entier va avant elle, suivi de la ponctuation qui le suivait.
+function placePassage(
+  text: string,
+  from: number,
+  to: number,
+  passage: Passage,
+  original: string,
+) {
+  const marker = `⟪on|${passage.reference}|${passage.official}|${clean(original)}⟫`;
+  if (!text.slice(from, to).includes(CUT))
+    return text.slice(0, from) + marker + text.slice(to);
+  const rest = text.slice(to);
+  const punctuation = rest.match(PUNCTUATION)?.[0].trimEnd() ?? "";
+  return `${text.slice(0, from)}${marker}${punctuation}${CUT}${rest.slice(punctuation.length).trimStart()}`;
+}
+
+// Un verset déjà reconnu, prolongé par les mots libres qui l'entourent (dans le même extrait ou de
+// l'autre côté de la coupure). Renvoie le texte modifié, ou null si rien ne change.
+function extendOneMarker(text: string): string | null {
+  for (const match of text.matchAll(ON_MARK)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const original = match[3];
+    const before = freeBefore(text, start, 30);
+    const after = freeAfter(text, end, 60);
+    const left = text.slice(before, start).replaceAll(CUT, " ");
+    const right = text.slice(end, after).replaceAll(CUT, " ");
+    if (!/\p{L}/u.test(left + right)) continue;
+    const combined = `${left} ${original} ${right}`;
+    const inner = [left.length + 1, left.length + 1 + original.length];
+    const found = findPassages(combined).find(
+      (passage) =>
+        passage.start <= inner[0] &&
+        passage.end >= inner[1] &&
+        (passage.start < inner[0] - 1 || passage.end > inner[1] + 1) &&
+        // Les mots ajoutés doivent être de vrais mots, pas seulement de la ponctuation.
+        /\p{L}/u.test(
+          combined.slice(passage.start, inner[0]) +
+            combined.slice(inner[1], passage.end),
+        ),
+    );
+    if (!found) continue;
+    const from = found.start < inner[0] ? before + found.start : start;
+    const to = found.end > inner[1] ? end + (found.end - (inner[1] + 1)) : end;
+    return placePassage(
+      text,
+      from,
+      to,
+      found,
+      combined.slice(found.start, found.end),
+    );
+  }
+  return null;
+}
+
+// Verset dont aucun morceau n'était reconnu seul (trop court de chaque côté de la coupure).
+function detectAcrossCut(text: string): string | null {
+  const cut = text.indexOf(CUT);
+  if (cut < 0) return null;
+  const before = freeBefore(text, cut, 30);
+  const after = freeAfter(text, cut + 1, 40);
+  const combined = text.slice(before, after).replace(CUT, " ");
+  const local = cut - before;
+  const found = findPassages(combined).find(
+    (passage) => passage.start < local && passage.end > local + 1,
+  );
+  if (!found) return null;
+  return placePassage(
+    text,
+    before + found.start,
+    before + found.end,
+    found,
+    combined.slice(found.start, found.end),
+  );
+}
+
+// Fin de l'extrait précédent et début du nouveau : versets coupés réunis. Rien ne change si aucun
+// verset n'est à cheval sur la coupure. La coupure reste après le verset (repère de temps).
+export function joinQuranAcross(
+  previous: string,
+  next: string,
+): [string, string] {
+  let text = `${previous}${CUT}${next}`;
+  for (let round = 0; round < 6; round++) {
+    const changed = extendOneMarker(text) ?? detectAcrossCut(text);
+    if (changed === null) break;
+    text = changed;
+  }
+  const cut = text.indexOf(CUT);
+  return [text.slice(0, cut).trimEnd(), text.slice(cut + 1).trimStart()];
 }

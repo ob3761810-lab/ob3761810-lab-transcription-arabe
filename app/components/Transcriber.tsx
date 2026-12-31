@@ -1146,6 +1146,33 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     else transcribeRemainingParts();
   }
 
+  // Verset coupé entre deux extraits : demandé au serveur (fichier Tanzil). Null en cas d'échec.
+  async function joinVerseAcross(
+    previous: string,
+    next: string,
+  ): Promise<[string, string] | null> {
+    try {
+      const response = await fetch("/api/quran", {
+        method: "POST",
+        signal: aborter.current?.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ previous, next }),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as {
+        previous?: unknown;
+        next?: unknown;
+      };
+      return typeof data.previous === "string" && typeof data.next === "string"
+        ? [data.previous, data.next]
+        : null;
+    } catch (error) {
+      if (stopRequested.current) throw error;
+      console.error(error);
+      return null;
+    }
+  }
+
   // Transcrit les extraits à partir de `nextPart`, à la suite des parties déjà obtenues.
   async function transcribeRemainingParts() {
     const total = chunks.current.length;
@@ -1167,8 +1194,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           !vocalizeOnly && i > 0
             ? joinCutSentence(collected[i - 1] ?? "", partText)
             : null;
-        const before = joined ? joined[0] : null;
+        let before = joined ? joined[0] : null;
         if (joined) partText = joined[1];
+        // Audio : un verset coupé entre les deux extraits est réuni (texte officiel entier),
+        // à la fin de l'extrait précédent. En cas de problème, le texte reste tel quel.
+        if (!vocalizeOnly && i > 0) {
+          const previousText = before ?? collected[i - 1] ?? "";
+          const across = await joinVerseAcross(previousText, partText);
+          if (across && across[0] !== previousText) before = across[0];
+          if (across) partText = across[1];
+        }
         const current = partText;
         if (before !== null) collected[i - 1] = before;
         collected[i] = current;
