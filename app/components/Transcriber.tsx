@@ -3,10 +3,36 @@
 // Toute l'application : choisir un fichier, obtenir le texte avec les harakat,
 // le traduire, puis le télécharger en PDF.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CHUNK_SECONDS, splitIntoWavChunks } from "@/lib/audio";
 import { alignVocalized } from "@/lib/document";
-import { countPdfPages, isPdf, PageTooLargeError, splitPdf, type PageRange } from "@/lib/pdf";
+import {
+  countPdfPages,
+  isPdf,
+  PageTooLargeError,
+  splitPdf,
+  type PageRange,
+} from "@/lib/pdf";
+import History from "@/app/components/History";
+import {
+  askPersistentStorage,
+  clearEntries,
+  deleteEntry,
+  exportFile,
+  importEntries,
+  listEntries,
+  newId,
+  readExport,
+  saveEntry,
+  type HistoryEntry,
+} from "@/lib/history";
 import {
   blocksToText,
   buildParagraphs,
@@ -105,7 +131,8 @@ async function readTextFile(file: File): Promise<string> {
   }
 }
 
-const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+const wait = (seconds: number) =>
+  new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 // Phrase en français contenant des mots arabes : chaque passage arabe est isolé
 // pour s'afficher dans le bon ordre.
@@ -113,7 +140,9 @@ function MixedText({ text }: { text: string }) {
   return (
     <>
       {text
-        .split(/([\u0600-\u06FF][\u0600-\u06FF\s]*[\u0600-\u06FF]|[\u0600-\u06FF])/)
+        .split(
+          /([\u0600-\u06FF][\u0600-\u06FF\s]*[\u0600-\u06FF]|[\u0600-\u06FF])/,
+        )
         .map((piece, index) =>
           index % 2 === 1 ? (
             <bdi key={index} dir="rtl" className="font-arabic">
@@ -128,7 +157,15 @@ function MixedText({ text }: { text: string }) {
 }
 
 // Passage coranique par défaut (traduction, aperçu) : texte officiel suivi de sa référence.
-function DefaultQuran({ text, on, reference }: { text: string; on: boolean; reference: string }) {
+function DefaultQuran({
+  text,
+  on,
+  reference,
+}: {
+  text: string;
+  on: boolean;
+  reference: string;
+}) {
   if (!on) return text;
   return (
     <>
@@ -157,7 +194,11 @@ function Lines({
   text: string;
   spacious?: boolean; // paragraphes plus aérés (sous-titres)
   show?: (value: string) => string;
-  renderMark?: (n: number, word: string, kind: "doubt" | "fixed") => React.ReactNode;
+  renderMark?: (
+    n: number,
+    word: string,
+    kind: "doubt" | "fixed",
+  ) => React.ReactNode;
   renderQuran?: (
     n: number,
     passage: { text: string; on: boolean; reference: string },
@@ -168,7 +209,7 @@ function Lines({
   let quranNumber = 0;
   // Chaque ligne avec sa position dans le texte, pour retrouver le mot cliqué.
   const lines: { line: string; start: number }[] = [];
-  for (let start = 0; start <= text.length; ) {
+  for (let start = 0; start <= text.length;) {
     const end = text.indexOf("\n", start);
     const line = end === -1 ? text.slice(start) : text.slice(start, end);
     if (line.trim() !== "") lines.push({ line, start });
@@ -189,23 +230,33 @@ function Lines({
             if (segment.kind === "quran") {
               return (
                 <span key={i}>
-                  {renderQuran(quranNumber++, { ...segment, text: show(segment.text) })}
+                  {renderQuran(quranNumber++, {
+                    ...segment,
+                    text: show(segment.text),
+                  })}
                 </span>
               );
             }
             if (segment.kind !== "normal") {
               return (
-                <span key={i}>{renderMark(markNumber++, show(segment.text), segment.kind)}</span>
+                <span key={i}>
+                  {renderMark(markNumber++, show(segment.text), segment.kind)}
+                </span>
               );
             }
-            if (!renderWord) return <Fragment key={i}>{show(segment.text)}</Fragment>;
+            if (!renderWord)
+              return <Fragment key={i}>{show(segment.text)}</Fragment>;
             return (
               <Fragment key={i}>
                 {splitWords(segment.text).map((word) => {
                   const wordStart = offset + segment.start + word.start;
                   return word.word ? (
                     <Fragment key={word.start}>
-                      {renderWord(wordStart, wordStart + word.text.length, show(word.text))}
+                      {renderWord(
+                        wordStart,
+                        wordStart + word.text.length,
+                        show(word.text),
+                      )}
                     </Fragment>
                   ) : (
                     show(word.text)
@@ -238,7 +289,9 @@ function Lines({
             >
               {/* Sadr à droite, ʿajuz à gauche, chacun centré dans sa colonne. */}
               <p className="text-center">{inline(sadr, start + skip)}</p>
-              <p className="text-center">{inline(ajuz, start + skip + ajuzStart)}</p>
+              <p className="text-center">
+                {inline(ajuz, start + skip + ajuzStart)}
+              </p>
             </div>
           );
         }
@@ -274,7 +327,11 @@ function Lines({
           </span>
         );
         return arabic ? (
-          <p key={index} dir="rtl" className="font-arabic text-2xl leading-[2.2]">
+          <p
+            key={index}
+            dir="rtl"
+            className="font-arabic text-2xl leading-[2.2]"
+          >
             {label}
             {content}
           </p>
@@ -289,6 +346,26 @@ function Lines({
   );
 }
 
+// Nom proposé pour un nouveau texte de l'historique (modifiable ensuite) : nom du fichier avec
+// la partie ou les pages traitées, titre des sous-titres, ou début d'un texte collé.
+function defaultName(
+  kind: HistoryEntry["kind"],
+  fileName: string,
+  info: { title: string; parts: string[]; label: string },
+): string {
+  const base = fileName.replace(/\.[^.]+$/, "");
+  if (kind === "soustitres") return info.title.trim() || base || "Sous-titres";
+  if (kind === "texte") {
+    const words = removeMarks(info.parts.join(" "))
+      .replace(/[#@^‖—]/g, " ")
+      .trim()
+      .split(/\s+/);
+    const start = words.slice(0, 7).join(" ");
+    return start ? (words.length > 7 ? `${start}…` : start) : "Texte collé";
+  }
+  return `${base}${info.label}`;
+}
+
 export default function Transcriber({ ready }: { ready: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   // Audio ou vidéo : tout transcrire, ou seulement une partie (de … à …, heures tapées ou prises
@@ -298,9 +375,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const [rangeTo, setRangeTo] = useState("");
   const [mediaDuration, setMediaDuration] = useState<number | null>(null);
   // Partie réellement transcrite (null : tout le fichier) : minutage, titre du PDF et du Word.
-  const [transcribedRange, setTranscribedRange] = useState<{ start: number; end: number } | null>(
-    null,
-  );
+  const [transcribedRange, setTranscribedRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
   // PDF : tout le document, ou seulement certaines pages (de la page … à la page …).
   // `pdfPageCount` : nombre de pages, connu une fois le PDF lu dans le navigateur.
   const [wholePdf, setWholePdf] = useState(true);
@@ -310,7 +388,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Pages réellement vocalisées (null : tout le document), pour le titre du PDF et du Word.
   const [vocalizedPages, setVocalizedPages] = useState<PageRange | null>(null);
   // Source : un fichier (audio, vidéo, PDF), un texte arabe collé, ou des sous-titres à nettoyer.
-  const [source, setSource] = useState<"fichier" | "texte" | "soustitres">("fichier");
+  const [source, setSource] = useState<"fichier" | "texte" | "soustitres">(
+    "fichier",
+  );
   const [pastedText, setPastedText] = useState("");
   // Sous-titres : fichier (.srt, .vtt, .txt) ou texte collé, et options choisies.
   const [subFile, setSubFile] = useState<File | null>(null);
@@ -334,9 +414,32 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const [status, setStatus] = useState<Status>({ step: "idle" });
   // Onglet qui a produit le texte affiché (null : aucun). Le texte et les messages de progression
   // ne s'affichent que dans cet onglet : les autres onglets restent vides.
-  const [resultSource, setResultSource] = useState<"fichier" | "texte" | "soustitres" | null>(
-    null,
-  );
+  const [resultSource, setResultSource] = useState<
+    "fichier" | "texte" | "soustitres" | null
+  >(null);
+  // Texte affiché : sa nature et son fichier d'origine, notés au lancement (ou à la réouverture
+  // depuis l'historique). L'affichage et les téléchargements s'en servent, et non du fichier
+  // choisi en ce moment (qui peut avoir changé, ou ne plus exister pour un texte rouvert).
+  // `playable` : le lecteur audio/vidéo correspond à ce texte (minutage cliquable).
+  const [resultInfo, setResultInfo] = useState<{
+    kind: HistoryEntry["kind"];
+    fileName: string;
+    playable: boolean;
+  } | null>(null);
+  // Historique (dans ce navigateur) : écran ouvert, liste, disponibilité, message.
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [historyAvailable, setHistoryAvailable] = useState(true);
+  const [historyMessage, setHistoryMessage] = useState("");
+  // Texte de l'historique correspondant au texte affiché (mis à jour à chaque correction).
+  const historyEntry = useRef<{
+    id: string;
+    name: string;
+    createdAt: number;
+    autoName: boolean;
+  } | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const lastSaved = useRef("");
   // Bouton « Arrêter » : demande d'arrêt, et coupure des envois en cours vers le serveur.
   const stopRequested = useRef(false);
   const aborter = useRef<AbortController | null>(null);
@@ -344,7 +447,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const [parts, setParts] = useState<string[]>([]);
   // Pour chaque partie : vrai si elle a été transcrite par le modèle de secours (plus léger).
   const [liteParts, setLiteParts] = useState<boolean[]>([]);
-  const [translation, setTranslation] = useState<{ label: string; text: string } | null>(null);
+  const [translation, setTranslation] = useState<{
+    label: string;
+    text: string;
+  } | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translationError, setTranslationError] = useState("");
   // Choix d'affichage : avec ou sans harakat (le PDF suit ce choix).
@@ -360,7 +466,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const shown = (text: string) => (withHarakat ? text : removeHarakat(text));
   const [wordError, setWordError] = useState("");
   // PDF fabriqué par le serveur : en cours, ou message d'erreur.
-  const [pdfState, setPdfState] = useState<{ step: "idle" | "making" | "error" }>({
+  const [pdfState, setPdfState] = useState<{
+    step: "idle" | "making" | "error";
+  }>({
     step: "idle",
   });
   // Relecture : corrections proposées pour chaque mot repéré, et état de la relecture.
@@ -374,13 +482,19 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Mot douteux en cours de correction : partie, numéro du mot dans la partie, texte saisi.
   const [editing, setEditing] = useState<Editing | null>(null);
   // Dernier mot supprimé, avec le texte d'avant, pour le bouton « Rétablir ».
-  const [deleted, setDeleted] = useState<{ word: string; parts: string[] } | null>(null);
+  const [deleted, setDeleted] = useState<{
+    word: string;
+    parts: string[];
+  } | null>(null);
   // Demande de propositions à l'IA pour le mot en cours de correction.
   const [suggesting, setSuggesting] = useState<
     { step: "idle" } | { step: "loading" } | { step: "error"; message: string }
   >({ step: "idle" });
   // Passage coranique dont la fenêtre (référence, annuler) est ouverte.
-  const [openQuran, setOpenQuran] = useState<{ part: number; n: number } | null>(null);
+  const [openQuran, setOpenQuran] = useState<{
+    part: number;
+    n: number;
+  } | null>(null);
   // Extraits du fichier et numéro du prochain extrait à transcrire (pour « Reprendre »).
   const chunks = useRef<Blob[]>([]);
   // Pour un PDF : pages contenues dans chaque extrait (null pour un audio ou une vidéo).
@@ -403,14 +517,19 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         playback.current = null;
       }
     } else if (player.current) {
-      playback.current = { time: player.current.currentTime, playing: !player.current.paused };
+      playback.current = {
+        time: player.current.currentTime,
+        playing: !player.current.paused,
+      };
       player.current = null;
     }
   }, []);
 
   // Texte affiché seulement dans l'onglet qui l'a produit.
   const transcript =
-    resultSource === source ? parts.filter((text) => text.trim() !== "").join("\n") : "";
+    resultSource === source
+      ? parts.filter((text) => text.trim() !== "").join("\n")
+      : "";
   const hasQuran = parts.some((text) => text.includes("⟪on|"));
   const doubtCount = countDoubts(transcript);
 
@@ -418,7 +537,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
 
   // Adresse locale du fichier choisi, pour l'écouter ou le regarder dans la page.
   // Le fichier reste sur l'appareil : rien n'est envoyé.
-  const mediaUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  const mediaUrl = useMemo(
+    () => (file ? URL.createObjectURL(file) : null),
+    [file],
+  );
   useEffect(() => {
     return () => {
       if (mediaUrl) URL.revokeObjectURL(mediaUrl);
@@ -436,21 +558,41 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     if (wholeFile) return { range: null, error: "" };
     const start = rangeFrom.trim() ? parseClock(rangeFrom) : 0;
     const typedEnd = rangeTo.trim() ? parseClock(rangeTo) : mediaDuration;
-    if (start === null) return { range: null, error: "Heure de début non reconnue (exemple : 12:30)." };
+    if (start === null)
+      return {
+        range: null,
+        error: "Heure de début non reconnue (exemple : 12:30).",
+      };
     if (rangeTo.trim() && typedEnd === null) {
-      return { range: null, error: "Heure de fin non reconnue (exemple : 25:00)." };
+      return {
+        range: null,
+        error: "Heure de fin non reconnue (exemple : 25:00).",
+      };
     }
-    if (typedEnd === null) return { range: null, error: "Indiquez l'heure de fin (exemple : 25:00)." };
+    if (typedEnd === null)
+      return {
+        range: null,
+        error: "Indiquez l'heure de fin (exemple : 25:00).",
+      };
     if (mediaDuration !== null && start >= mediaDuration) {
       return {
         range: null,
         error: `Le début dépasse la durée du fichier (${formatTime(mediaDuration)}).`,
       };
     }
-    const end = mediaDuration !== null ? Math.min(typedEnd, mediaDuration) : typedEnd;
-    if (end <= start) return { range: null, error: "La fin doit être après le début." };
+    const end =
+      mediaDuration !== null ? Math.min(typedEnd, mediaDuration) : typedEnd;
+    if (end <= start)
+      return { range: null, error: "La fin doit être après le début." };
     return { range: { start, end }, error: "" };
   })();
+  // Nature du texte affiché (et non du fichier choisi en ce moment) : titres et téléchargements.
+  const resultIsPdf = resultInfo?.kind === "pdf";
+  const resultVocalizeOnly = resultInfo
+    ? resultInfo.kind !== "media"
+    : vocalizeOnly;
+  const resultFileName =
+    resultInfo?.fileName ?? (file ? file.name : "Texte collé");
   // Nombre de pages du PDF choisi (lu dans le navigateur, rien n'est envoyé).
   useEffect(() => {
     if (!pdfMode || !file) return;
@@ -470,21 +612,39 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // « À » vide : une seule page (celle de « De »).
   const pageSelection = (() => {
     if (wholePdf) return { range: null, error: "" };
-    const readPage = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value.trim()) : null);
-    if (!pageFrom.trim()) return { range: null, error: "Indiquez la première page (exemple : 12)." };
+    const readPage = (value: string) =>
+      /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
+    if (!pageFrom.trim())
+      return {
+        range: null,
+        error: "Indiquez la première page (exemple : 12).",
+      };
     const first = readPage(pageFrom);
     if (first === null || first < 1) {
-      return { range: null, error: "Numéro de page non reconnu (exemple : 12)." };
+      return {
+        range: null,
+        error: "Numéro de page non reconnu (exemple : 12).",
+      };
     }
     const last = pageTo.trim() ? readPage(pageTo) : first;
     if (last === null || last < 1) {
-      return { range: null, error: "Numéro de page non reconnu (exemple : 15)." };
+      return {
+        range: null,
+        error: "Numéro de page non reconnu (exemple : 15).",
+      };
     }
     if (pdfPageCount !== null && first > pdfPageCount) {
       return { range: null, error: `Ce PDF n'a que ${pdfPageCount} page(s).` };
     }
-    if (last < first) return { range: null, error: "La dernière page doit être après la première." };
-    return { range: { first, last: Math.min(last, pdfPageCount ?? last) }, error: "" };
+    if (last < first)
+      return {
+        range: null,
+        error: "La dernière page doit être après la première.",
+      };
+    return {
+      range: { first, last: Math.min(last, pdfPageCount ?? last) },
+      error: "",
+    };
   })();
   const pagesLabel = vocalizedPages
     ? vocalizedPages.first === vocalizedPages.last
@@ -505,11 +665,89 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Deux colonnes (texte à gauche, lecteur à droite) seulement quand il y a du texte à afficher.
   const sideBySide = showPlayer && transcript !== "";
 
+  // Enregistrement automatique : à la fin du travail (ou à son arrêt), puis à chaque correction,
+  // suppression de mot, verset annulé, traduction ou changement de titre.
+  useEffect(() => {
+    const finished =
+      status.step === "done" ||
+      status.step === "stopped" ||
+      status.step === "error";
+    if (!finished || !resultInfo || !resultSource) return;
+    if (!parts.some((text) => text.trim() !== "")) return;
+    const content = {
+      source: resultSource,
+      kind: resultInfo.kind,
+      fileName: resultInfo.fileName,
+      complete: status.step === "done",
+      parts,
+      sectionLabels,
+      liteParts,
+      suggestions,
+      checkFound: check.step === "done" ? (check.found ?? 0) : null,
+      title,
+      transcribedRange,
+      vocalizedPages,
+      subReport,
+      unvocalized,
+      translation,
+    };
+    const serialized = JSON.stringify(content);
+    if (serialized === lastSaved.current) return;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      const proposed = defaultName(resultInfo.kind, resultInfo.fileName, {
+        title,
+        parts,
+        label: resultInfo.kind === "pdf" ? pagesLabel : rangeLabel,
+      });
+      if (!historyEntry.current) {
+        historyEntry.current = {
+          id: newId(),
+          name: proposed,
+          createdAt: now,
+          autoName: true,
+        };
+        setHistoryId(historyEntry.current.id);
+        askPersistentStorage();
+      } else if (historyEntry.current.autoName) {
+        // Nom automatique : il suit le texte (mot supprimé, titre changé) jusqu'à un renommage.
+        historyEntry.current.name = proposed;
+      }
+      const { id, name, createdAt, autoName } = historyEntry.current;
+      saveEntry({ id, name, autoName, createdAt, updatedAt: now, ...content })
+        .then(() => {
+          lastSaved.current = serialized;
+          setHistoryAvailable(true);
+        })
+        .catch((error) => {
+          console.error(error);
+          setHistoryAvailable(false);
+        });
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- libellés tirés des plages ci-dessous
+  }, [
+    status.step,
+    resultInfo,
+    resultSource,
+    parts,
+    sectionLabels,
+    liteParts,
+    suggestions,
+    check,
+    title,
+    transcribedRange,
+    vocalizedPages,
+    subReport,
+    unvocalized,
+    translation,
+  ]);
+
   if (!ready) {
     return (
       <p className="mt-8 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
-        L&apos;application n&apos;est pas encore activée : la clé Google Gemini n&apos;a pas été
-        ajoutée.
+        L&apos;application n&apos;est pas encore activée : la clé Google Gemini
+        n&apos;a pas été ajoutée.
       </p>
     );
   }
@@ -544,11 +782,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const used = versionRef.current;
       const pages = pageRanges.current?.[part - 1];
       const pageQuery = pages ? `&first=${pages.first}&last=${pages.last}` : "";
-      const response = await fetch(`/api/transcribe?version=${used}${pageQuery}`, {
-        method: "POST",
-        body: chunk,
-        signal: aborter.current?.signal,
-      });
+      const response = await fetch(
+        `/api/transcribe?version=${used}${pageQuery}`,
+        {
+          method: "POST",
+          body: chunk,
+          signal: aborter.current?.signal,
+        },
+      );
       if (response.ok) return response.json();
       const retryable = response.status === 429 || response.status === 503;
       if (!retryable || attempt === MAX_RETRIES) {
@@ -559,7 +800,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       // On attend avant de réessayer, sauf si l'utilisateur change de version entre-temps.
       for (
         let second = 0;
-        second < RETRY_SECONDS && versionRef.current === used && !stopRequested.current;
+        second < RETRY_SECONDS &&
+        versionRef.current === used &&
+        !stopRequested.current;
         second++
       ) {
         await wait(1);
@@ -591,7 +834,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       });
       for (
         let second = 0;
-        second < RETRY_SECONDS && versionRef.current === used && !stopRequested.current;
+        second < RETRY_SECONDS &&
+        versionRef.current === used &&
+        !stopRequested.current;
         second++
       ) {
         await wait(1);
@@ -615,13 +860,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       .filter((index) => index >= 0);
     if (targets.length === 0) return { blocks, failed: 0 };
     const sent = targets.map((index) => blocks[index].text);
-    const { texts } = await withRetry<{ texts: unknown }>(part, total, (version) =>
-      fetch("/api/vocalize", {
-        method: "POST",
-        signal: aborter.current?.signal,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ texts: sent, version }),
-      }),
+    const { texts } = await withRetry<{ texts: unknown }>(
+      part,
+      total,
+      (version) =>
+        fetch("/api/vocalize", {
+          method: "POST",
+          signal: aborter.current?.signal,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ texts: sent, version }),
+        }),
     );
     if (!Array.isArray(texts)) return { blocks, failed: sent.length };
     // Mot par mot : peu importe si l'IA a réuni ou coupé des paragraphes.
@@ -630,7 +878,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       texts.map((text) => (typeof text === "string" ? text : "")),
     );
     const result = [...blocks];
-    targets.forEach((index, k) => (result[index] = { ...blocks[index], text: aligned.texts[k] } as Block));
+    targets.forEach(
+      (index, k) =>
+        (result[index] = { ...blocks[index], text: aligned.texts[k] } as Block),
+    );
     const failed = aligned.failed;
     return { blocks: result, failed };
   }
@@ -774,11 +1025,18 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       for (let i = nextPart.current; i < total; i++) {
         if (stopRequested.current) throw new Error("arrêt");
         setStatus({ step: "transcribing", part: i + 1, total, waiting: null });
-        const { text, lite, unvocalized = 0 } = await transcribePart(chunks.current[i], i + 1, total);
+        const {
+          text,
+          lite,
+          unvocalized = 0,
+        } = await transcribePart(chunks.current[i], i + 1, total);
         let partText = text;
         // Audio : une phrase coupée entre deux extraits de 2 minutes est recollée. La fin de la phrase
         // rejoint l'extrait précédent, avant le repère de temps.
-        const joined = !vocalizeOnly && i > 0 ? joinCutSentence(collected[i - 1] ?? "", partText) : null;
+        const joined =
+          !vocalizeOnly && i > 0
+            ? joinCutSentence(collected[i - 1] ?? "", partText)
+            : null;
         const before = joined ? joined[0] : null;
         if (joined) partText = joined[1];
         const current = partText;
@@ -810,11 +1068,167 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     }
   }
 
+  // ---------- Historique (dans ce navigateur) ----------
+
+  async function refreshHistory() {
+    try {
+      setHistoryEntries(await listEntries());
+      setHistoryAvailable(true);
+    } catch (error) {
+      console.error(error);
+      setHistoryAvailable(false);
+    }
+  }
+
+  // Rouvre un texte de l'historique, tel qu'il a été laissé.
+  function openEntry(entry: HistoryEntry) {
+    if (busy) return;
+    stopWork();
+    historyEntry.current = {
+      id: entry.id,
+      name: entry.name,
+      createdAt: entry.createdAt,
+      autoName: entry.autoName === true,
+    };
+    setHistoryId(entry.id);
+    setSource(entry.source);
+    setResultSource(entry.source);
+    setResultInfo({
+      kind: entry.kind,
+      fileName: entry.fileName,
+      playable: false,
+    });
+    // Le fichier choisi auparavant ne correspond pas à ce texte (lecteur, minutage).
+    if (entry.source === "fichier") setFile(null);
+    setParts(entry.parts);
+    setSectionLabels(entry.sectionLabels);
+    setLiteParts(entry.liteParts);
+    setSuggestions(entry.suggestions);
+    setCheck(
+      entry.checkFound === null
+        ? { step: "idle" }
+        : { step: "done", found: entry.checkFound },
+    );
+    setTitle(entry.title);
+    setTranscribedRange(entry.transcribedRange);
+    setVocalizedPages(entry.vocalizedPages);
+    setSubReport(entry.subReport as SubReport | null);
+    setUnvocalized(entry.unvocalized);
+    setTranslation(entry.translation);
+    setTranslationError("");
+    setEditing(null);
+    setDeleted(null);
+    setOpenQuran(null);
+    setFreeEdit(null);
+    chunks.current = [];
+    nextPart.current = 0;
+    setStatus({ step: "done" });
+    // Le texte rouvert est déjà enregistré tel quel : pas de nouvel enregistrement inutile.
+    lastSaved.current = JSON.stringify({
+      source: entry.source,
+      kind: entry.kind,
+      fileName: entry.fileName,
+      complete: true,
+      parts: entry.parts,
+      sectionLabels: entry.sectionLabels,
+      liteParts: entry.liteParts,
+      suggestions: entry.suggestions,
+      checkFound: entry.checkFound,
+      title: entry.title,
+      transcribedRange: entry.transcribedRange,
+      vocalizedPages: entry.vocalizedPages,
+      subReport: entry.subReport,
+      unvocalized: entry.unvocalized,
+      translation: entry.translation,
+    });
+    setShowHistory(false);
+    setHistoryMessage("");
+    window.scrollTo({ top: 0 });
+  }
+
+  async function renameEntry(entry: HistoryEntry, name: string) {
+    await saveEntry({ ...entry, name, autoName: false, updatedAt: Date.now() });
+    if (historyEntry.current?.id === entry.id) {
+      historyEntry.current.name = name;
+      historyEntry.current.autoName = false;
+    }
+    await refreshHistory();
+  }
+
+  async function removeEntry(entry: HistoryEntry) {
+    await deleteEntry(entry.id);
+    // Le texte affiché reste à l'écran ; s'il est encore modifié, il sera réenregistré.
+    if (historyEntry.current?.id === entry.id) {
+      historyEntry.current = null;
+      setHistoryId(null);
+      lastSaved.current = "";
+    }
+    await refreshHistory();
+  }
+
+  async function clearHistory() {
+    await clearEntries();
+    historyEntry.current = null;
+    setHistoryId(null);
+    await refreshHistory();
+  }
+
+  async function exportHistory() {
+    const entries = await listEntries();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(exportFile(entries));
+    link.download = `Harakat Nass - historique ${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setHistoryMessage(
+      `${entries.length} texte(s) exporté(s) dans le fichier téléchargé.`,
+    );
+  }
+
+  async function importHistory(chosen: File) {
+    try {
+      const count = await importEntries(readExport(await chosen.text()));
+      setHistoryMessage(
+        count > 0
+          ? `${count} texte(s) ajouté(s) à l'historique.`
+          : "Aucun nouveau texte : ils sont déjà tous dans l'historique.",
+      );
+      await refreshHistory();
+    } catch (error) {
+      console.error(error);
+      setHistoryMessage(
+        "Ce fichier n'a pas pu être importé : choisissez un fichier exporté depuis l'historique de Harakat Nass.",
+      );
+    }
+  }
+
   async function handleTranscribe(event: React.FormEvent) {
     event.preventDefault();
     if (!canStart) return;
     startWork();
     setResultSource(source);
+    // Nouveau texte : nouvelle entrée dans l'historique, nature et nom du fichier notés.
+    const kind = subMode
+      ? "soustitres"
+      : textMode
+        ? "texte"
+        : pdfMode
+          ? "pdf"
+          : "media";
+    setResultInfo({
+      kind,
+      fileName: subMode
+        ? (subFile?.name ?? "Sous-titres collés")
+        : textMode || !file
+          ? "Texte collé"
+          : file.name,
+      playable: kind === "media",
+    });
+    historyEntry.current = null;
+    setHistoryId(null);
+    lastSaved.current = "";
+    setTranscribedRange(null);
+    setVocalizedPages(null);
     setParts([]);
     setLiteParts([]);
     setEditing(null);
@@ -842,7 +1256,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         );
         pageRanges.current = null;
         setSectionLabels(
-          pieces.length > 1 ? pieces.map((_, index) => `Partie ${index + 1}`) : [""],
+          pieces.length > 1
+            ? pieces.map((_, index) => `Partie ${index + 1}`)
+            : [""],
         );
       } else if (file && isPdf(file)) {
         // Tout le document, ou seulement les pages choisies : leurs vrais numéros sont gardés.
@@ -856,7 +1272,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         }));
         setSectionLabels(
           pdfChunks.map(({ firstPage, lastPage }) =>
-            firstPage === lastPage ? `Page ${firstPage}` : `Pages ${firstPage} à ${lastPage}`,
+            firstPage === lastPage
+              ? `Page ${firstPage}`
+              : `Pages ${firstPage} à ${lastPage}`,
           ),
         );
       } else if (file) {
@@ -866,7 +1284,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         pageRanges.current = null;
         setTranscribedRange(range);
         setSectionLabels(
-          chunks.current.map((_, index) => formatTime((range?.start ?? 0) + index * CHUNK_SECONDS)),
+          chunks.current.map((_, index) =>
+            formatTime((range?.start ?? 0) + index * CHUNK_SECONDS),
+          ),
         );
       }
       nextPart.current = 0;
@@ -904,7 +1324,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     try {
       // Les mots déjà signalés pendant la transcription sont envoyés avec leurs marques ⟦ ⟧,
       // pour recevoir eux aussi des propositions de correction.
-      const plain = removeFixedMarks(texts.filter((text) => text.trim() !== "").join("\n"));
+      const plain = removeFixedMarks(
+        texts.filter((text) => text.trim() !== "").join("\n"),
+      );
       const response = await fetch("/api/check", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -930,7 +1352,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       console.error(error);
       setCheck({
         step: "error",
-        message: "La relecture n'a pas pu être réalisée. Réessayez dans un instant.",
+        message:
+          "La relecture n'a pas pu être réalisée. Réessayez dans un instant.",
       });
     }
   }
@@ -944,7 +1367,11 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   }
 
   // Ouvre la fenêtre de correction pour un mot marqué (numéro n) ou un mot ordinaire (position).
-  function startEditing(part: number, target: Editing["target"], value: string) {
+  function startEditing(
+    part: number,
+    target: Editing["target"],
+    value: string,
+  ) {
     setEditing({ part, target, value });
     setSuggesting({ step: "idle" });
   }
@@ -1024,10 +1451,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           ...previous,
           [word]: {
             word,
-            suggestions: [...new Set([...issue.suggestions, ...(known?.suggestions ?? [])])].slice(
-              0,
-              6,
-            ),
+            suggestions: [
+              ...new Set([...issue.suggestions, ...(known?.suggestions ?? [])]),
+            ].slice(0, 6),
             reason: issue.reason || known?.reason || "",
           },
         };
@@ -1035,13 +1461,17 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       setSuggesting(
         issue.suggestions.length > 0
           ? { step: "idle" }
-          : { step: "error", message: "Aucune proposition : écrivez votre correction." },
+          : {
+              step: "error",
+              message: "Aucune proposition : écrivez votre correction.",
+            },
       );
     } catch (error) {
       console.error(error);
       setSuggesting({
         step: "error",
-        message: "Les propositions n'ont pas pu être obtenues. Écrivez votre correction.",
+        message:
+          "Les propositions n'ont pas pu être obtenues. Écrivez votre correction.",
       });
     }
   }
@@ -1059,7 +1489,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           </span>
         )}
         {known && known.suggestions.length > 0 && (
-          <span dir="ltr" className="flex flex-wrap items-center gap-2 text-left text-sm">
+          <span
+            dir="ltr"
+            className="flex flex-wrap items-center gap-2 text-left text-sm"
+          >
             <span className="text-stone-600">Mots proposés :</span>
             {known.suggestions.map((choice) => (
               <button
@@ -1073,7 +1506,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             ))}
           </span>
         )}
-        <span dir="ltr" className="flex flex-wrap items-center gap-2 text-left text-sm">
+        <span
+          dir="ltr"
+          className="flex flex-wrap items-center gap-2 text-left text-sm"
+        >
           {suggesting.step === "loading" ? (
             <span className="text-stone-600">Recherche de propositions…</span>
           ) : (
@@ -1082,7 +1518,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               onClick={askSuggestions}
               className="rounded border border-gold-400 bg-gold-100 px-3 py-1 text-gold-700 hover:bg-gold-200"
             >
-              ✨ {known && known.suggestions.length > 0 ? "Autres propositions" : "Proposer des corrections"}
+              ✨{" "}
+              {known && known.suggestions.length > 0
+                ? "Autres propositions"
+                : "Proposer des corrections"}
             </button>
           )}
           {suggesting.step === "error" && (
@@ -1091,13 +1530,17 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         </span>
         <span dir="ltr" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-stone-600">
-            {known && known.suggestions.length > 0 ? "Ou écrivez :" : "Votre correction :"}
+            {known && known.suggestions.length > 0
+              ? "Ou écrivez :"
+              : "Votre correction :"}
           </span>
           <input
             dir="auto"
             autoFocus
             value={editing.value}
-            onChange={(event) => setEditing({ ...editing, value: event.target.value })}
+            onChange={(event) =>
+              setEditing({ ...editing, value: event.target.value })
+            }
             onKeyDown={(event) => {
               if (event.key === "Enter") confirmWord(editing.value);
               if (event.key === "Escape") setEditing(null);
@@ -1120,11 +1563,18 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               C&apos;est juste
             </button>
           )}
-          <button type="button" onClick={() => setEditing(null)} className="px-2 py-1 text-stone-500">
+          <button
+            type="button"
+            onClick={() => setEditing(null)}
+            className="px-2 py-1 text-stone-500"
+          >
             Annuler
           </button>
         </span>
-        <span dir="ltr" className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm">
+        <span
+          dir="ltr"
+          className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm"
+        >
           <span className="text-stone-600">Mot en trop ?</span>
           <button
             type="button"
@@ -1141,8 +1591,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Mot marqué : en rouge (à vérifier) ou souligné en vert (corrigé), cliquable ;
   // ou fenêtre de correction s'il est en cours de correction.
   function renderMark(part: number) {
-    return function MarkedWord(n: number, word: string, kind: "doubt" | "fixed") {
-      if (editing?.part === part && "n" in editing.target && editing.target.n === n) {
+    return function MarkedWord(
+      n: number,
+      word: string,
+      kind: "doubt" | "fixed",
+    ) {
+      if (
+        editing?.part === part &&
+        "n" in editing.target &&
+        editing.target.n === n
+      ) {
         return correctionPanel(kind);
       }
       return (
@@ -1170,7 +1628,12 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   function renderWord(part: number) {
     return function PlainWord(start: number, end: number, word: string) {
       const target = editing?.target;
-      if (editing?.part === part && target && "start" in target && target.start === start) {
+      if (
+        editing?.part === part &&
+        target &&
+        "start" in target &&
+        target.start === start
+      ) {
         return correctionPanel("plain");
       }
       return (
@@ -1178,7 +1641,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           role="button"
           tabIndex={-1}
           title="Cliquez pour corriger ce mot"
-          onClick={() => startEditing(part, { start, end }, parts[part].slice(start, end))}
+          onClick={() =>
+            startEditing(part, { start, end }, parts[part].slice(start, end))
+          }
           className="cursor-pointer rounded hover:bg-gold-100"
         >
           {word}
@@ -1214,7 +1679,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             {passage.on ? (
               <>
                 {quranBrackets(passage.text, passage.reference)}{" "}
-                <bdi dir="ltr" className="font-sans text-sm whitespace-nowrap text-gold-700">
+                <bdi
+                  dir="ltr"
+                  className="font-sans text-sm whitespace-nowrap text-gold-700"
+                >
                   <span className="no-print" aria-hidden>
                     📖{" "}
                   </span>
@@ -1240,7 +1708,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   type="button"
                   onClick={() => {
                     setParts((previous) =>
-                      previous.map((text, index) => (index === part ? toggleQuran(text, n) : text)),
+                      previous.map((text, index) =>
+                        index === part ? toggleQuran(text, n) : text,
+                      ),
                     );
                     setOpenQuran(null);
                   }}
@@ -1273,9 +1743,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   async function handleWordDownload() {
     const baseName = subMode
       ? title.trim() || "sous-titres"
-      : textMode || !file
+      : textMode
         ? "texte"
-        : file.name.replace(/\.[^.]+$/, "");
+        : resultFileName.replace(/\.[^.]+$/, "");
     setWordError("");
     try {
       // La bibliothèque Word n'est chargée qu'au moment du clic, pour garder la page légère.
@@ -1283,32 +1753,36 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const blob = await buildWordFile({
         title: subMode
           ? title.trim() || "Sous-titres"
-          : vocalizeOnly
+          : resultVocalizeOnly
             ? `Texte avec harakat${pagesLabel}`
             : `Transcription${rangeLabel}`,
-        fileName: subMode
-          ? (subFile?.name ?? "Sous-titres collés")
-          : textMode || !file
-            ? "Texte collé"
-            : file.name,
+        fileName: resultFileName,
         sections: parts
           .map((text, index) => ({
-            time: pdfMode && text.includes("— Page") ? "" : (sectionLabels[index] ?? ""),
+            time:
+              resultIsPdf && text.includes("— Page")
+                ? ""
+                : (sectionLabels[index] ?? ""),
             text: shown(text),
           }))
           .filter((section) => section.text.trim() !== ""),
-        translation: translation && { label: translation.label, text: shown(translation.text) },
+        translation: translation && {
+          label: translation.label,
+          text: shown(translation.text),
+        },
       });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = subMode
         ? `${baseName}.docx`
-        : `${baseName} - ${vocalizeOnly ? "harakat" : "transcription"}.docx`;
+        : `${baseName} - ${resultVocalizeOnly ? "harakat" : "transcription"}.docx`;
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (error) {
       console.error(error);
-      setWordError("Le fichier Word n'a pas pu être créé. Réessayez dans un instant.");
+      setWordError(
+        "Le fichier Word n'a pas pu être créé. Réessayez dans un instant.",
+      );
     }
   }
 
@@ -1316,14 +1790,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   async function handlePdfDownload() {
     const docTitle = subMode
       ? title.trim() || "Sous-titres"
-      : vocalizeOnly
+      : resultVocalizeOnly
         ? `Texte avec harakat${pagesLabel}`
         : `Transcription${rangeLabel}`;
-    const fileName = subMode
-      ? (subFile?.name ?? "Sous-titres collés")
-      : textMode || !file
-        ? "Texte collé"
-        : file.name;
+    const fileName = resultFileName;
     const notices: { text: string; tone: "amber" | "red" | "green" }[] = [
       {
         text: "Texte non relu : il peut contenir des erreurs de transcription ou de harakat.",
@@ -1353,11 +1823,17 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           notices,
           sections: parts
             .map((text, index) => ({
-              label: pdfMode && text.includes("— Page") ? "" : (sectionLabels[index] ?? ""),
+              label:
+                resultIsPdf && text.includes("— Page")
+                  ? ""
+                  : (sectionLabels[index] ?? ""),
               text: shown(text),
             }))
             .filter((section) => section.text.trim() !== ""),
-          translation: translation && { label: translation.label, text: shown(translation.text) },
+          translation: translation && {
+            label: translation.label,
+            text: shown(translation.text),
+          },
         }),
       });
       if (!response.ok) throw new Error(`PDF : ${response.status}`);
@@ -1365,7 +1841,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const baseName = subMode ? docTitle : fileName.replace(/\.[^.]+$/, "");
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `${baseName}${subMode ? "" : vocalizeOnly ? " - harakat" : " - transcription"}.pdf`;
+      link.download = `${baseName}${subMode ? "" : resultVocalizeOnly ? " - harakat" : " - transcription"}.pdf`;
       link.click();
       URL.revokeObjectURL(link.href);
       setPdfState({ step: "idle" });
@@ -1396,7 +1872,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       setTranslation({ label, text: removeMarks(data.text) });
     } catch (error) {
       console.error(error);
-      setTranslationError("La traduction n'a pas pu être réalisée. Réessayez dans un instant.");
+      setTranslationError(
+        "La traduction n'a pas pu être réalisée. Réessayez dans un instant.",
+      );
     } finally {
       setTranslating(false);
     }
@@ -1411,7 +1889,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         ref={attachPlayer}
         src={mediaUrl ?? undefined}
         controls
-        onLoadedMetadata={(event) => setMediaDuration(event.currentTarget.duration || null)}
+        onLoadedMetadata={(event) =>
+          setMediaDuration(event.currentTarget.duration || null)
+        }
         className={`w-full rounded-xl bg-black ${compact ? "max-h-72" : "max-h-64 lg:max-h-[75vh]"}`}
       />
     ) : (
@@ -1419,58 +1899,112 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         ref={attachPlayer}
         src={mediaUrl ?? undefined}
         controls
-        onLoadedMetadata={(event) => setMediaDuration(event.currentTarget.duration || null)}
+        onLoadedMetadata={(event) =>
+          setMediaDuration(event.currentTarget.duration || null)
+        }
         className="w-full"
       />
     );
   }
 
+  if (showHistory) {
+    return (
+      <div>
+        <History
+          entries={historyEntries}
+          available={historyAvailable}
+          currentId={historyId}
+          onOpen={openEntry}
+          onRename={renameEntry}
+          onDelete={removeEntry}
+          onClear={clearHistory}
+          onExport={exportHistory}
+          onImport={importHistory}
+          onClose={() => {
+            setShowHistory(false);
+            setHistoryMessage("");
+          }}
+        />
+        {historyMessage && (
+          <p
+            role="status"
+            className="mx-auto mt-4 max-w-3xl rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-brand-900"
+          >
+            {historyMessage}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div>
-      <form onSubmit={handleTranscribe} className="no-print mx-auto max-w-3xl space-y-4">
-        <div className="inline-flex rounded-xl border border-gold-200 bg-paper p-1">
-          {(
-            [
-              ["fichier", "Fichier"],
-              ["texte", "Coller un texte"],
-              ["soustitres", "Sous-titres"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSource(value);
-              }}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap sm:px-4 ${
-                source === value ? "bg-brand-700 text-white" : "text-stone-700 hover:bg-stone-100"
-              }`}
-            >
-              {value === "texte" ? (
-                <>
-                  <span className="sm:hidden">Texte</span>
-                  <span className="hidden sm:inline">{label}</span>
-                </>
-              ) : (
-                label
-              )}
-              {value === "fichier" && (
-                <span className="hidden sm:inline"> (audio, vidéo, PDF)</span>
-              )}
-            </button>
-          ))}
+      <form
+        onSubmit={handleTranscribe}
+        className="no-print mx-auto max-w-3xl space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-gold-200 bg-paper p-1">
+            {(
+              [
+                ["fichier", "Fichier"],
+                ["texte", "Coller un texte"],
+                ["soustitres", "Sous-titres"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setSource(value);
+                }}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap sm:px-4 ${
+                  source === value
+                    ? "bg-brand-700 text-white"
+                    : "text-stone-700 hover:bg-stone-100"
+                }`}
+              >
+                {value === "texte" ? (
+                  <>
+                    <span className="sm:hidden">Texte</span>
+                    <span className="hidden sm:inline">{label}</span>
+                  </>
+                ) : (
+                  label
+                )}
+                {value === "fichier" && (
+                  <span className="hidden sm:inline"> (audio, vidéo, PDF)</span>
+                )}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setShowHistory(true);
+              refreshHistory();
+            }}
+            title="Textes déjà transcrits ou vocalisés, gardés dans ce navigateur"
+            className="rounded-xl border border-gold-200 bg-paper px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50"
+          >
+            🕘 Historique
+          </button>
         </div>
 
         {subMode ? (
           <div className="space-y-3">
             <label className="group block cursor-pointer rounded-2xl border-2 border-dashed border-gold-400 bg-paper px-6 py-6 text-center transition hover:border-brand-500 hover:bg-brand-50">
-              <span dir="auto" className="block text-lg font-medium text-stone-800">
+              <span
+                dir="auto"
+                className="block text-lg font-medium text-stone-800"
+              >
                 {subFile ? subFile.name : "Choisir un fichier de sous-titres"}
               </span>
               <span className="mt-1 block text-sm text-stone-500">
-                .srt, .vtt, .txt ou Word (.docx) : sous-titres d&apos;un cours, d&apos;une conférence,
-                transcription YouTube copiée
+                .srt, .vtt, .txt ou Word (.docx) : sous-titres d&apos;un cours,
+                d&apos;une conférence, transcription YouTube copiée
               </span>
               <input
                 type="file"
@@ -1507,7 +2041,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               disabled={busy}
               className="space-y-3 rounded-2xl border border-gold-200 bg-paper px-4 py-3"
             >
-              <legend className="px-1 text-sm font-medium text-stone-700">Options</legend>
+              <legend className="px-1 text-sm font-medium text-stone-700">
+                Options
+              </legend>
               <label className="flex cursor-pointer gap-2">
                 <input
                   type="checkbox"
@@ -1517,10 +2053,13 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   className="mt-1"
                 />
                 <span>
-                  <span className="block font-medium text-stone-900">Mise en forme par l&apos;IA</span>
+                  <span className="block font-medium text-stone-900">
+                    Mise en forme par l&apos;IA
+                  </span>
                   <span className="block text-sm text-stone-600">
-                    Ponctuation, paragraphes, intertitres, hésitations retirées (« euh », « ممم »…).
-                    Les mots du conférencier ne sont jamais changés : c&apos;est vérifié.
+                    Ponctuation, paragraphes, intertitres, hésitations retirées
+                    (« euh », « ممم »…). Les mots du conférencier ne sont jamais
+                    changés : c&apos;est vérifié.
                   </span>
                 </span>
               </label>
@@ -1537,7 +2076,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 </span>
               </label>
               <div>
-                <span className="block font-medium text-stone-900">Repères de temps</span>
+                <span className="block font-medium text-stone-900">
+                  Repères de temps
+                </span>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-stone-700">
                   {(
                     [
@@ -1546,7 +2087,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                       ["5min", "Toutes les 5 minutes"],
                     ] as const
                   ).map(([value, label]) => (
-                    <label key={value} className="flex cursor-pointer items-center gap-1.5">
+                    <label
+                      key={value}
+                      className="flex cursor-pointer items-center gap-1.5"
+                    >
                       <input
                         type="radio"
                         name="stamps"
@@ -1587,11 +2131,15 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               <path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" />
               <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
             </svg>
-            <span dir="auto" className="block text-lg font-medium text-stone-800">
+            <span
+              dir="auto"
+              className="block text-lg font-medium text-stone-800"
+            >
               {file ? file.name : "Choisir un fichier audio, vidéo ou PDF"}
             </span>
             <span className="mt-1 block text-sm text-stone-500">
-              MP3, WAV, M4A, MP4, MOV… pour transcrire ; PDF pour ajouter les harakat à un texte
+              MP3, WAV, M4A, MP4, MOV… pour transcrire ; PDF pour ajouter les
+              harakat à un texte
             </span>
             <input
               type="file"
@@ -1620,7 +2168,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             disabled={busy}
             className="space-y-3 rounded-2xl border border-gold-200 bg-paper px-4 py-3"
           >
-            <legend className="px-1 text-sm font-medium text-stone-700">Partie à transcrire</legend>
+            <legend className="px-1 text-sm font-medium text-stone-700">
+              Partie à transcrire
+            </legend>
             <div className="flex flex-wrap gap-x-6 gap-y-1 text-stone-800">
               {(
                 [
@@ -1628,7 +2178,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   [false, "Une partie seulement"],
                 ] as const
               ).map(([value, label]) => (
-                <label key={label} className="flex cursor-pointer items-center gap-2">
+                <label
+                  key={label}
+                  className="flex cursor-pointer items-center gap-2"
+                >
                   <input
                     type="radio"
                     name="partie"
@@ -1638,7 +2191,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   />
                   {label}
                   {value && mediaDuration !== null && (
-                    <span className="text-sm text-stone-500">({formatTime(mediaDuration)})</span>
+                    <span className="text-sm text-stone-500">
+                      ({formatTime(mediaDuration)})
+                    </span>
                   )}
                 </label>
               ))}
@@ -1653,24 +2208,32 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                         "À",
                         rangeTo,
                         setRangeTo,
-                        mediaDuration !== null ? formatTime(mediaDuration) : "fin",
+                        mediaDuration !== null
+                          ? formatTime(mediaDuration)
+                          : "fin",
                       ],
                     ] as const
                   ).map(([label, value, setValue, placeholder]) => (
                     <div key={label} className="flex items-center gap-2">
-                      <span className="w-6 font-medium text-stone-800">{label}</span>
+                      <span className="w-6 font-medium text-stone-800">
+                        {label}
+                      </span>
                       <input
                         value={value}
                         onChange={(event) => setValue(event.target.value)}
                         placeholder={placeholder}
-                        aria-label={label === "De" ? "Début (heure)" : "Fin (heure)"}
+                        aria-label={
+                          label === "De" ? "Début (heure)" : "Fin (heure)"
+                        }
                         inputMode="numeric"
                         dir="ltr"
                         className="w-24 rounded-lg border border-stone-300 bg-white px-2 py-1 font-mono"
                       />
                       <button
                         type="button"
-                        onClick={() => setValue(formatTime(player.current?.currentTime ?? 0))}
+                        onClick={() =>
+                          setValue(formatTime(player.current?.currentTime ?? 0))
+                        }
                         className="rounded-lg border border-gold-400 bg-gold-100 px-2 py-1 text-sm text-gold-700 hover:bg-gold-200"
                       >
                         Position du lecteur
@@ -1679,8 +2242,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   ))}
                 </div>
                 <p className="text-sm text-stone-600">
-                  Écoutez le fichier, mettez en pause au bon endroit, puis cliquez sur « Position
-                  du lecteur ». Laissez « À » vide pour aller jusqu&apos;à la fin.
+                  Écoutez le fichier, mettez en pause au bon endroit, puis
+                  cliquez sur « Position du lecteur ». Laissez « À » vide pour
+                  aller jusqu&apos;à la fin.
                 </p>
                 {selection.error ? (
                   <p className="text-sm text-red-700">{selection.error}</p>
@@ -1690,7 +2254,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                       Passage de {formatTime(selection.range.start)} à{" "}
                       {formatTime(selection.range.end)} : durée{" "}
                       {formatTime(selection.range.end - selection.range.start)},{" "}
-                      {Math.ceil((selection.range.end - selection.range.start) / CHUNK_SECONDS)}{" "}
+                      {Math.ceil(
+                        (selection.range.end - selection.range.start) /
+                          CHUNK_SECONDS,
+                      )}{" "}
                       extrait(s) de 2 minutes envoyé(s) à Google.
                     </p>
                   )
@@ -1705,7 +2272,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             disabled={busy}
             className="space-y-3 rounded-2xl border border-gold-200 bg-paper px-4 py-3"
           >
-            <legend className="px-1 text-sm font-medium text-stone-700">Pages à vocaliser</legend>
+            <legend className="px-1 text-sm font-medium text-stone-700">
+              Pages à vocaliser
+            </legend>
             <div className="flex flex-wrap gap-x-6 gap-y-1 text-stone-800">
               {(
                 [
@@ -1713,7 +2282,10 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   [false, "Certaines pages seulement"],
                 ] as const
               ).map(([value, label]) => (
-                <label key={label} className="flex cursor-pointer items-center gap-2">
+                <label
+                  key={label}
+                  className="flex cursor-pointer items-center gap-2"
+                >
                   <input
                     type="radio"
                     name="pages"
@@ -1723,7 +2295,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   />
                   {label}
                   {value && pdfPageCount !== null && (
-                    <span className="text-sm text-stone-500">({pdfPageCount} pages)</span>
+                    <span className="text-sm text-stone-500">
+                      ({pdfPageCount} pages)
+                    </span>
                   )}
                 </label>
               ))}
@@ -1738,7 +2312,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                     ] as const
                   ).map(([label, value, setValue, placeholder]) => (
                     <label key={label} className="flex items-center gap-2">
-                      <span className="font-medium text-stone-800">{label}</span>
+                      <span className="font-medium text-stone-800">
+                        {label}
+                      </span>
                       <input
                         value={value}
                         onChange={(event) => setValue(event.target.value)}
@@ -1751,8 +2327,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   ))}
                 </div>
                 <p className="text-sm text-stone-600">
-                  Utilisez les numéros de page de votre lecteur PDF (la 1re page du fichier est la
-                  page 1). Laissez « à la page » vide pour une seule page.
+                  Utilisez les numéros de page de votre lecteur PDF (la 1re page
+                  du fichier est la page 1). Laissez « à la page » vide pour une
+                  seule page.
                 </p>
                 {pageSelection.error ? (
                   <p className="text-sm text-red-700">{pageSelection.error}</p>
@@ -1762,8 +2339,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                       {pageSelection.range.first === pageSelection.range.last
                         ? `Page ${pageSelection.range.first} seulement`
                         : `Pages ${pageSelection.range.first} à ${pageSelection.range.last}`}{" "}
-                      : {pageSelection.range.last - pageSelection.range.first + 1} page(s) envoyée(s)
-                      à Google.
+                      :{" "}
+                      {pageSelection.range.last - pageSelection.range.first + 1}{" "}
+                      page(s) envoyée(s) à Google.
                     </p>
                   )
                 )}
@@ -1773,7 +2351,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         )}
 
         <fieldset className="rounded-2xl border border-gold-200 bg-paper px-4 py-3">
-          <legend className="px-1 text-sm font-medium text-stone-700">Version</legend>
+          <legend className="px-1 text-sm font-medium text-stone-700">
+            Version
+          </legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {(
               [
@@ -1788,7 +2368,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               <label
                 key={value}
                 className={`flex cursor-pointer gap-2 rounded-lg border px-3 py-2 ${
-                  version === value ? "border-brand-600 bg-brand-50" : "border-stone-200"
+                  version === value
+                    ? "border-brand-600 bg-brand-50"
+                    : "border-stone-200"
                 }`}
               >
                 <input
@@ -1800,7 +2382,9 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   className="mt-1"
                 />
                 <span>
-                  <span className="block font-medium text-stone-900">{label}</span>
+                  <span className="block font-medium text-stone-900">
+                    {label}
+                  </span>
                   <span className="block text-sm text-stone-600">{help}</span>
                 </span>
               </label>
@@ -1813,7 +2397,11 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           disabled={!canStart || busy}
           className="w-full rounded-2xl bg-brand-700 px-6 py-3.5 text-lg font-medium text-white shadow-md shadow-brand-900/20 transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:shadow-none"
         >
-          {subMode ? "Nettoyer les sous-titres" : vocalizeOnly ? "Ajouter les harakat" : "Transcrire"}
+          {subMode
+            ? "Nettoyer les sous-titres"
+            : vocalizeOnly
+              ? "Ajouter les harakat"
+              : "Transcrire"}
         </button>
       </form>
 
@@ -1836,98 +2424,103 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         <div className="min-w-0 lg:order-1">
           {/* Messages de progression : seulement dans l'onglet du travail en cours. */}
           {resultSource === source && (
-          <div className="no-print">
-            {status.step === "preparing" && (
-              <p className="mt-6 text-stone-700">
-                Préparation du fichier…
-                <button
-                  type="button"
-                  onClick={stopWork}
-                  className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
-                >
-                  ■ Arrêter
-                </button>
-              </p>
-            )}
-            {status.step === "transcribing" && (
-              <p className="mt-6 text-stone-700">
-                {status.waiting === "limite" &&
-                  `Limite gratuite de Google atteinte : nouvel essai dans ${RETRY_SECONDS} secondes…`}
-                {status.waiting === "surcharge" &&
-                  `Google est momentanément surchargé : nouvel essai dans ${RETRY_SECONDS} secondes…`}
-                {status.waiting === null &&
-                  (subMode
-                    ? `Nettoyage des sous-titres… partie ${status.part} sur ${status.total}`
-                    : textMode
-                    ? `Ajout des harakat… partie ${status.part} sur ${status.total}`
-                    : pdfMode
-                      ? `Lecture du PDF… ${sectionLabels[status.part - 1] ?? ""} (partie ${status.part} sur ${status.total})`
-                      : `Transcription en cours… partie ${status.part} sur ${status.total}`)}
-                {status.waiting !== null && version === "normale" && (
+            <div className="no-print">
+              {status.step === "preparing" && (
+                <p className="mt-6 text-stone-700">
+                  Préparation du fichier…
                   <button
                     type="button"
-                    onClick={() => chooseVersion("legere")}
-                    className="ml-2 rounded-lg border border-stone-300 bg-white px-3 py-1 text-sm text-stone-800 hover:border-brand-500"
+                    onClick={stopWork}
+                    className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
                   >
-                    Passer en version légère
+                    ■ Arrêter
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={stopWork}
-                  className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
-                >
-                  ■ Arrêter
-                </button>
-              </p>
-            )}
-            {status.step === "stopped" && (
-              <div className="mt-6 rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-stone-800">
-                <p>
-                  {subMode ? "Nettoyage arrêté" : textMode || pdfMode ? "Ajout des harakat arrêté" : "Transcription arrêtée"}{" "}
-                  : {status.done} partie(s) sur {status.total} terminée(s).
-                  {status.done > 0 && " Le texte déjà obtenu est gardé ci-dessous."}
                 </p>
-                {status.done < status.total && status.total > 0 && (
+              )}
+              {status.step === "transcribing" && (
+                <p className="mt-6 text-stone-700">
+                  {status.waiting === "limite" &&
+                    `Limite gratuite de Google atteinte : nouvel essai dans ${RETRY_SECONDS} secondes…`}
+                  {status.waiting === "surcharge" &&
+                    `Google est momentanément surchargé : nouvel essai dans ${RETRY_SECONDS} secondes…`}
+                  {status.waiting === null &&
+                    (subMode
+                      ? `Nettoyage des sous-titres… partie ${status.part} sur ${status.total}`
+                      : textMode
+                        ? `Ajout des harakat… partie ${status.part} sur ${status.total}`
+                        : pdfMode
+                          ? `Lecture du PDF… ${sectionLabels[status.part - 1] ?? ""} (partie ${status.part} sur ${status.total})`
+                          : `Transcription en cours… partie ${status.part} sur ${status.total}`)}
+                  {status.waiting !== null && version === "normale" && (
+                    <button
+                      type="button"
+                      onClick={() => chooseVersion("legere")}
+                      className="ml-2 rounded-lg border border-stone-300 bg-white px-3 py-1 text-sm text-stone-800 hover:border-brand-500"
+                    >
+                      Passer en version légère
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={resume}
-                    className="mt-3 rounded-lg bg-brand-700 px-4 py-2 font-medium text-white hover:bg-brand-800"
+                    onClick={stopWork}
+                    className="ml-2 rounded-lg border border-red-300 bg-white px-3 py-1 text-sm text-red-700 hover:bg-red-50"
                   >
-                    Reprendre
+                    ■ Arrêter
                   </button>
-                )}
-              </div>
-            )}
-            {status.step === "error" && (
-              <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
-                <p>{status.message}</p>
-                {status.canResume && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                </p>
+              )}
+              {status.step === "stopped" && (
+                <div className="mt-6 rounded-lg border border-stone-300 bg-stone-50 px-4 py-3 text-stone-800">
+                  <p>
+                    {subMode
+                      ? "Nettoyage arrêté"
+                      : textMode || pdfMode
+                        ? "Ajout des harakat arrêté"
+                        : "Transcription arrêtée"}{" "}
+                    : {status.done} partie(s) sur {status.total} terminée(s).
+                    {status.done > 0 &&
+                      " Le texte déjà obtenu est gardé ci-dessous."}
+                  </p>
+                  {status.done < status.total && status.total > 0 && (
                     <button
                       type="button"
                       onClick={resume}
-                      className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800"
+                      className="mt-3 rounded-lg bg-brand-700 px-4 py-2 font-medium text-white hover:bg-brand-800"
                     >
                       Reprendre
                     </button>
-                    {version === "normale" && (
+                  )}
+                </div>
+              )}
+              {status.step === "error" && (
+                <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+                  <p>{status.message}</p>
+                  {status.canResume && (
+                    <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          chooseVersion("legere");
-                          resume();
-                        }}
-                        className="rounded-lg border border-red-300 bg-white px-4 py-2 font-medium text-red-800 hover:bg-red-50"
+                        onClick={resume}
+                        className="rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800"
                       >
-                        Reprendre en version légère
+                        Reprendre
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                      {version === "normale" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            chooseVersion("legere");
+                            resume();
+                          }}
+                          className="rounded-lg border border-red-300 bg-white px-4 py-2 font-medium text-red-800 hover:bg-red-50"
+                        >
+                          Reprendre en version légère
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {transcript && (
@@ -1943,22 +2536,28 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                     title="Cliquez pour modifier le titre"
                     className="no-print w-full rounded-lg border border-dashed border-stone-300 bg-transparent px-2 py-1 text-2xl font-semibold text-stone-900 hover:border-gold-400 focus:border-brand-500 focus:outline-none"
                   />
-                  <h1 dir="auto" className="hidden text-2xl font-semibold print:block">
+                  <h1
+                    dir="auto"
+                    className="hidden text-2xl font-semibold print:block"
+                  >
                     {title}
                   </h1>
                 </>
               ) : (
                 <h2 className="text-xl font-semibold text-stone-900">
-                  {vocalizeOnly ? `Texte avec harakat${pagesLabel}` : `Transcription${rangeLabel}`}
+                  {resultVocalizeOnly
+                    ? `Texte avec harakat${pagesLabel}`
+                    : `Transcription${rangeLabel}`}
                 </h2>
               )}
-              {file && source === "fichier" && (
+              {source === "fichier" && resultInfo && (
                 <p className="mt-1 text-sm text-stone-500">
-                  <bdi>{file.name}</bdi>
+                  <bdi>{resultInfo.fileName}</bdi>
                 </p>
               )}
               <p className="mt-1 text-sm text-amber-700">
-                Texte non relu : il peut contenir des erreurs de transcription ou de harakat.
+                Texte non relu : il peut contenir des erreurs de transcription
+                ou de harakat.
               </p>
               {deleted && (
                 <p
@@ -1966,7 +2565,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   className="no-print fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm text-stone-800 shadow-lg"
                 >
                   <span>
-                    Mot supprimé : <bdi className="font-arabic text-lg">{deleted.word}</bdi>
+                    Mot supprimé :{" "}
+                    <bdi className="font-arabic text-lg">{deleted.word}</bdi>
                   </span>
                   <span className="flex gap-2">
                     <button
@@ -1993,32 +2593,38 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               )}
               {subMode && subReport && subReport.before > 0 && (
                 <p className="no-print mt-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-2 text-sm text-brand-900">
-                  Contrôle des mots : {subReport.before.toLocaleString("fr-FR")} mots dans les
-                  sous-titres nettoyés, {subReport.after.toLocaleString("fr-FR")} dans le texte
+                  Contrôle des mots : {subReport.before.toLocaleString("fr-FR")}{" "}
+                  mots dans les sous-titres nettoyés,{" "}
+                  {subReport.after.toLocaleString("fr-FR")} dans le texte
                   {subReport.fillers + subReport.repetitions > 0 &&
                     ` (${subReport.fillers} hésitation(s) et ${subReport.repetitions} répétition(s) retirées)`}
-                  {subReport.removed > 0 && `, ${subReport.removed} autre(s) mot(s) d'écart`}.
+                  {subReport.removed > 0 &&
+                    `, ${subReport.removed} autre(s) mot(s) d'écart`}
+                  .
                   {subReport.duplicates > 0 &&
                     ` ${subReport.duplicates.toLocaleString("fr-FR")} mots répétés par les sous-titres automatiques ont été retirés.`}
                 </p>
               )}
               {unvocalized > 0 && (
                 <p className="no-print mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-                  ⚠ {unvocalized} bloc(s) sont affichés sans harakat : l&apos;IA avait changé des mots
-                  en les vocalisant, ils ont donc été gardés tels qu&apos;écrits dans le PDF.
+                  ⚠ {unvocalized} bloc(s) sont affichés sans harakat : l&apos;IA
+                  avait changé des mots en les vocalisant, ils ont donc été
+                  gardés tels qu&apos;écrits dans le PDF.
                 </p>
               )}
               {subMode && subReport && subReport.refused > 0 && (
                 <p className="no-print mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-                  ⚠ {subReport.refused} passage(s) n&apos;ont pas été mis en forme par l&apos;IA, car
-                  elle avait modifié des mots du conférencier : ils sont gardés tels quels, sans
-                  ponctuation ajoutée.
+                  ⚠ {subReport.refused} passage(s) n&apos;ont pas été mis en
+                  forme par l&apos;IA, car elle avait modifié des mots du
+                  conférencier : ils sont gardés tels quels, sans ponctuation
+                  ajoutée.
                 </p>
               )}
               {subMode && subReport && subReport.harakatFailed > 0 && (
                 <p className="no-print mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-                  ⚠ Les harakat n&apos;ont pas pu être ajoutées sur {subReport.harakatFailed}{" "}
-                  passage(s) : ils restent sans harakat.
+                  ⚠ Les harakat n&apos;ont pas pu être ajoutées sur{" "}
+                  {subReport.harakatFailed} passage(s) : ils restent sans
+                  harakat.
                 </p>
               )}
               {check.step === "checking" && (
@@ -2026,11 +2632,14 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   Relecture de l&apos;orthographe et des harakat en cours…
                 </p>
               )}
-              {check.step === "done" && check.found === 0 && doubtCount === 0 && (
-                <p className="no-print mt-3 text-sm text-brand-700">
-                  Relecture terminée : aucun mot signalé (une relecture humaine reste conseillée).
-                </p>
-              )}
+              {check.step === "done" &&
+                check.found === 0 &&
+                doubtCount === 0 && (
+                  <p className="no-print mt-3 text-sm text-brand-700">
+                    Relecture terminée : aucun mot signalé (une relecture
+                    humaine reste conseillée).
+                  </p>
+                )}
               {check.step === "error" && (
                 <div className="no-print mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
                   {check.message}{" "}
@@ -2045,7 +2654,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               )}
               {doubtCount > 0 && (
                 <p className="hidden text-sm text-red-600 print:block">
-                  En rouge : mots dont l&apos;orthographe ou les harakat sont à vérifier.
+                  En rouge : mots dont l&apos;orthographe ou les harakat sont à
+                  vérifier.
                 </p>
               )}
               {doubtCount > 0 && (
@@ -2053,18 +2663,21 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   {doubtCount === 1
                     ? "1 mot à vérifier est en rouge"
                     : `${doubtCount} mots à vérifier sont en rouge`}{" "}
-                  : cliquez dessus pour choisir un mot proposé ou écrire votre correction. Ils
-                  restent en rouge dans le PDF et le Word tant qu&apos;ils ne sont pas vérifiés. Les
-                  mots corrigés sont soulignés en vert : cliquez dessus pour les modifier à nouveau.
+                  : cliquez dessus pour choisir un mot proposé ou écrire votre
+                  correction. Ils restent en rouge dans le PDF et le Word tant
+                  qu&apos;ils ne sont pas vérifiés. Les mots corrigés sont
+                  soulignés en vert : cliquez dessus pour les modifier à
+                  nouveau.
                 </p>
               )}
               {hasQuran && (
                 <p className="mt-3 rounded-lg border border-gold-200 bg-gold-100/50 px-4 py-2 text-sm text-stone-800">
-                  Les versets du Coran reconnus sont remplacés par le texte officiel (Tanzil), sur fond doré, avec leur référence.
+                  Les versets du Coran reconnus sont remplacés par le texte
+                  officiel (Tanzil), sur fond doré, avec leur référence.
                   <span className="no-print">
                     {" "}
-                    Cliquez sur un verset pour annuler le remplacement si ce n&apos;est pas un
-                    verset.
+                    Cliquez sur un verset pour annuler le remplacement si ce
+                    n&apos;est pas un verset.
                   </span>
                 </p>
               )}
@@ -2084,29 +2697,32 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   </button>
                 ))}
               </div>
-              {subMode && (status.step === "done" || status.step === "stopped") && freeEdit === null && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditing(null);
-                    setOpenQuran(null);
-                    setFreeEdit(
-                      parts
-                        .filter((text) => text.trim() !== "")
-                        .map(toEditable)
-                        .join("\n\n"),
-                    );
-                  }}
-                  className="no-print mt-4 ml-2 rounded-lg border border-stone-300 bg-white px-4 py-1.5 text-sm font-medium text-stone-800 hover:border-brand-500"
-                >
-                  ✎ Modifier le texte
-                </button>
-              )}
+              {subMode &&
+                (status.step === "done" || status.step === "stopped") &&
+                freeEdit === null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(null);
+                      setOpenQuran(null);
+                      setFreeEdit(
+                        parts
+                          .filter((text) => text.trim() !== "")
+                          .map(toEditable)
+                          .join("\n\n"),
+                      );
+                    }}
+                    className="no-print mt-4 ml-2 rounded-lg border border-stone-300 bg-white px-4 py-1.5 text-sm font-medium text-stone-800 hover:border-brand-500"
+                  >
+                    ✎ Modifier le texte
+                  </button>
+                )}
               {freeEdit !== null ? (
                 <div className="no-print mt-4 space-y-2">
                   <p className="text-sm text-stone-600">
-                    Un paragraphe par bloc. « ## » au début d&apos;une ligne : intertitre. « [4:05] » :
-                    repère de temps. Les versets laissés tels quels restent reconnus.
+                    Un paragraphe par bloc. « ## » au début d&apos;une ligne :
+                    intertitre. « [4:05] » : repère de temps. Les versets
+                    laissés tels quels restent reconnus.
                   </p>
                   <textarea
                     dir="auto"
@@ -2138,47 +2754,57 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                   </div>
                 </div>
               ) : (
-              <div className="mt-4 space-y-6 rounded-2xl border border-gold-200 bg-paper p-6 text-stone-900 shadow-inner sm:p-8">
-                {parts.map((text, index) =>
-                  text.trim() === "" ? null : (
-                    <div key={index}>
-                      {vocalizeOnly ? (
-                        // Inutile s'il n'y a qu'une partie, ou si Google a déjà indiqué chaque page.
-                        sectionLabels[index] &&
-                        !text.includes("— Page") && (
-                          <span className="mb-2 inline-block rounded-md bg-stone-100 px-2 py-0.5 text-sm text-stone-700">
-                            {sectionLabels[index]}
+                <div className="mt-4 space-y-6 rounded-2xl border border-gold-200 bg-paper p-6 text-stone-900 shadow-inner sm:p-8">
+                  {parts.map((text, index) =>
+                    text.trim() === "" ? null : (
+                      <div key={index}>
+                        {resultVocalizeOnly ? (
+                          // Inutile s'il n'y a qu'une partie, ou si Google a déjà indiqué chaque page.
+                          sectionLabels[index] &&
+                          !text.includes("— Page") && (
+                            <span className="mb-2 inline-block rounded-md bg-stone-100 px-2 py-0.5 text-sm text-stone-700">
+                              {sectionLabels[index]}
+                            </span>
+                          )
+                        ) : !resultInfo?.playable || !showPlayer ? (
+                          // Texte rouvert depuis l'historique : pas de lecteur, minutage simple.
+                          sectionLabels[index] && (
+                            <span className="mb-2 inline-block rounded-md bg-stone-100 px-2 py-0.5 font-mono text-sm text-stone-700">
+                              {sectionLabels[index]}
+                            </span>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              playFrom(
+                                (transcribedRange?.start ?? 0) +
+                                  index * CHUNK_SECONDS,
+                              )
+                            }
+                            title="Écouter à partir de ce moment"
+                            className="mb-2 rounded-md bg-brand-50 px-2 py-0.5 font-mono text-sm text-brand-800 hover:bg-brand-100"
+                          >
+                            ▶ {sectionLabels[index]}
+                          </button>
+                        )}
+                        {liteParts[index] && (
+                          <span className="no-print ml-2 text-xs text-amber-700">
+                            Fait en version légère : vérifiez bien les harakat.
                           </span>
-                        )
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            playFrom((transcribedRange?.start ?? 0) + index * CHUNK_SECONDS)
-                          }
-                          title="Écouter à partir de ce moment"
-                          className="mb-2 rounded-md bg-brand-50 px-2 py-0.5 font-mono text-sm text-brand-800 hover:bg-brand-100"
-                        >
-                          ▶ {sectionLabels[index]}
-                        </button>
-                      )}
-                      {liteParts[index] && (
-                        <span className="no-print ml-2 text-xs text-amber-700">
-                          Fait en version légère : vérifiez bien les harakat.
-                        </span>
-                      )}
-                      <Lines
-                        text={text}
-                        show={shown}
-                        renderMark={renderMark(index)}
-                        renderQuran={renderQuran(index)}
-                        renderWord={renderWord(index)}
-                        spacious={!textMode}
-                      />
-                    </div>
-                  ),
-                )}
-              </div>
+                        )}
+                        <Lines
+                          text={text}
+                          show={shown}
+                          renderMark={renderMark(index)}
+                          renderQuran={renderQuran(index)}
+                          renderWord={renderWord(index)}
+                          spacious={!textMode}
+                        />
+                      </div>
+                    ),
+                  )}
+                </div>
               )}
 
               {translation && (
@@ -2194,74 +2820,80 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             </div>
           )}
 
-          {(status.step === "done" || status.step === "stopped") && transcript && (
-            <div className="no-print mt-8 space-y-4">
-              <div>
-                <p className="font-medium text-stone-900">Traduire en :</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {TRANSLATIONS.map(({ code, label }) => (
-                    <button
-                      key={code}
-                      type="button"
-                      disabled={translating}
-                      onClick={() => handleTranslate(code, label)}
-                      className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-stone-800 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {label}
-                    </button>
-                  ))}
+          {(status.step === "done" || status.step === "stopped") &&
+            transcript && (
+              <div className="no-print mt-8 space-y-4">
+                <div>
+                  <p className="font-medium text-stone-900">Traduire en :</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {TRANSLATIONS.map(({ code, label }) => (
+                      <button
+                        key={code}
+                        type="button"
+                        disabled={translating}
+                        onClick={() => handleTranslate(code, label)}
+                        className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-stone-800 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {translating && (
+                    <p className="mt-2 text-stone-700">Traduction en cours…</p>
+                  )}
+                  {translationError && (
+                    <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+                      {translationError}
+                    </p>
+                  )}
                 </div>
-                {translating && <p className="mt-2 text-stone-700">Traduction en cours…</p>}
-                {translationError && (
-                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
-                    {translationError}
-                  </p>
-                )}
-              </div>
 
-              <div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={handlePdfDownload}
-                    disabled={pdfState.step === "making"}
-                    className="rounded-2xl bg-brand-700 px-6 py-3 font-medium text-white shadow-md shadow-brand-900/20 transition hover:bg-brand-800 disabled:cursor-wait disabled:opacity-70"
-                  >
-                    {pdfState.step === "making" ? "Création du PDF…" : "Télécharger en PDF"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleWordDownload}
-                    className="rounded-2xl bg-gold-700 px-6 py-3 font-medium text-white shadow-md shadow-gold-700/20 transition hover:bg-gold-500"
-                  >
-                    Télécharger en Word
-                  </button>
-                </div>
-                <p className="mt-2 text-sm text-stone-500">
-                  PDF : prêt à lire et à imprimer (quelques secondes de fabrication). Word : peut
-                  être modifié.
-                </p>
-                {pdfState.step === "error" && (
-                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
-                    Le PDF n&apos;a pas pu être créé. Réessayez dans un instant, ou{" "}
+                <div>
+                  <div className="grid gap-2 sm:grid-cols-2">
                     <button
                       type="button"
-                      onClick={() => window.print()}
-                      className="font-medium underline"
+                      onClick={handlePdfDownload}
+                      disabled={pdfState.step === "making"}
+                      className="rounded-2xl bg-brand-700 px-6 py-3 font-medium text-white shadow-md shadow-brand-900/20 transition hover:bg-brand-800 disabled:cursor-wait disabled:opacity-70"
                     >
-                      imprimez depuis le navigateur
-                    </button>{" "}
-                    (choisissez « Enregistrer au format PDF »).
+                      {pdfState.step === "making"
+                        ? "Création du PDF…"
+                        : "Télécharger en PDF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleWordDownload}
+                      className="rounded-2xl bg-gold-700 px-6 py-3 font-medium text-white shadow-md shadow-gold-700/20 transition hover:bg-gold-500"
+                    >
+                      Télécharger en Word
+                    </button>
+                  </div>
+                  <p className="mt-2 text-sm text-stone-500">
+                    PDF : prêt à lire et à imprimer (quelques secondes de
+                    fabrication). Word : peut être modifié.
                   </p>
-                )}
-                {wordError && (
-                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
-                    {wordError}
-                  </p>
-                )}
+                  {pdfState.step === "error" && (
+                    <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+                      Le PDF n&apos;a pas pu être créé. Réessayez dans un
+                      instant, ou{" "}
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="font-medium underline"
+                      >
+                        imprimez depuis le navigateur
+                      </button>{" "}
+                      (choisissez « Enregistrer au format PDF »).
+                    </p>
+                  )}
+                  {wordError && (
+                    <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+                      {wordError}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
         </div>
       </div>
     </div>
