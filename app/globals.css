@@ -82,3 +82,18 @@ body {
     display: none !important;
   }
 }
+
+/* Karaoké : mot prononcé pendant l'écoute (position estimée), surligné en doré. */
+.karaoke-word {
+  background-color: #f8dd8a;
+  border-radius: 0.3rem;
+  box-shadow: 0 0 0 2px #f8dd8a;
+  color: var(--color-brand-900);
+}
+@media print {
+  .karaoke-word {
+    background: none;
+    box-shadow: none;
+    color: inherit;
+  }
+}

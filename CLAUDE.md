@@ -78,6 +78,16 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
     proposé suit le texte tant qu'il n'est pas renommé. L'historique est propre à chaque appareil et
     navigateur ; plus tard, si je le demande : version en ligne avec Supabase.
 
+14. Karaoké (audio et vidéo) : pendant l'écoute, le mot prononcé est surligné en doré, et la page
+    défile pour le garder visible ; interrupteur « Karaoké » sous le lecteur (allumé par défaut).
+    Google ne donne pas l'heure des mots : elle est ESTIMÉE sans IA (`lib/karaoke.ts`) : moments de
+    parole et silences repérés dans chaque extrait de 2 minutes (énergie du son), mots répartis sur
+    la parole selon leur nombre de lettres (harakat non comptées). Mots à l'écran repérés par
+    `data-k` (verset remplacé : un bloc, `data-k="q"`), parties par `data-part`. Dans la fenêtre de
+    correction : « ▶ Écouter ce mot » (lecture une seconde avant le mot). Mesuré sur un cours de
+    synthèse vocale de 3 min avec pauses : 91 % des mots exacts, tous à un mot près.
+    Pas de karaoké pour un texte rouvert depuis l'historique (pas de fichier audio).
+
 Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Facebook, TikTok) pour le redonner à l'utilisateur.
 
 ## Choix techniques

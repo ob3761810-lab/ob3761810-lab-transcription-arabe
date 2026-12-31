@@ -22,6 +22,14 @@ import {
 } from "@/lib/pdf";
 import History from "@/app/components/History";
 import {
+  findSpeech,
+  wavSamples,
+  wordAt,
+  wordStart,
+  wordWeight,
+  type Speech,
+} from "@/lib/karaoke";
+import {
   askPersistentStorage,
   clearEntries,
   deleteEntry,
@@ -346,6 +354,60 @@ function Lines({
   );
 }
 
+// ---------- Karaoké ----------
+
+// Mots d'une partie affichée, dans l'ordre de lecture, avec leur poids (longueur).
+// Chaque mot cliquable porte `data-k` ; un verset remplacé compte comme un seul bloc (`data-k="q"`).
+function karaokeWords(container: Element): {
+  elements: Element[];
+  weights: number[];
+} {
+  const elements = [...container.querySelectorAll("[data-k]")];
+  return {
+    elements,
+    weights: elements.map((element) =>
+      wordWeight(
+        element.textContent ?? "",
+        element.getAttribute("data-k") === "q",
+      ),
+    ),
+  };
+}
+
+type SpeechCache = {
+  ready: Map<number, Speech>;
+  loading: Map<number, Promise<Speech>>;
+};
+
+// Moments de parole d'un extrait, calculés une seule fois (dans le navigateur, sans IA).
+function requestSpeech(
+  cache: SpeechCache,
+  part: number,
+  blob: Blob,
+): Promise<Speech> {
+  const known = cache.ready.get(part);
+  if (known) return Promise.resolve(known);
+  let pending = cache.loading.get(part);
+  if (!pending) {
+    pending = blob
+      .arrayBuffer()
+      .then((buffer) => {
+        const { samples, sampleRate } = wavSamples(buffer);
+        return findSpeech(samples, sampleRate);
+      })
+      .catch((): Speech => ({
+        duration: CHUNK_SECONDS,
+        intervals: [[0, CHUNK_SECONDS]],
+      }))
+      .then((speech) => {
+        cache.ready.set(part, speech);
+        return speech;
+      });
+    cache.loading.set(part, pending);
+  }
+  return pending;
+}
+
 // Nom proposé pour un nouveau texte de l'historique (modifiable ensuite) : nom du fichier avec
 // la partie ou les pages traitées, titre des sous-titres, ou début d'un texte collé.
 function defaultName(
@@ -502,6 +564,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Titre de chaque partie : minutage (« 2:00 ») ou pages (« Pages 4 à 6 »).
   const [sectionLabels, setSectionLabels] = useState<string[]>([]);
   const nextPart = useRef(0);
+  // Karaoké : pendant l'écoute, le mot prononcé est surligné (heure de chaque mot estimée).
+  const [karaoke, setKaraoke] = useState(true);
+  const speech = useRef<SpeechCache>({ ready: new Map(), loading: new Map() });
+  const highlighted = useRef<Element | null>(null);
+  // Mot en cours de correction : partie, rang à l'écran et poids des mots (« Écouter ce mot »).
+  const editingWord = useRef<{
+    part: number;
+    index: number;
+    weights: number[];
+  } | null>(null);
   // Lecteur audio ou vidéo, pour y aller au minutage cliqué.
   const player = useRef<HTMLMediaElement | null>(null);
   // Position de lecture gardée quand le lecteur change de place (sous la zone de dépôt → à droite).
@@ -742,6 +814,64 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     unvocalized,
     translation,
   ]);
+
+  // Karaoké : toutes les 120 ms, le mot correspondant à la position du lecteur est surligné.
+  // En lecture, la page défile pour garder ce mot visible.
+  const karaokeActive =
+    karaoke && showPlayer && resultInfo?.playable === true && transcript !== "";
+  useEffect(() => {
+    const show = (element: Element | null, follow: boolean) => {
+      if (highlighted.current !== element) {
+        highlighted.current?.classList.remove("karaoke-word");
+        highlighted.current = element;
+      }
+      if (!element) return;
+      element.classList.add("karaoke-word");
+      if (follow) {
+        const box = element.getBoundingClientRect();
+        if (box.top < 90 || box.bottom > window.innerHeight - 40) {
+          element.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
+      }
+    };
+    if (!karaokeActive) {
+      show(null, false);
+      return;
+    }
+    // Pauses de tous les extraits calculées d'avance : pas d'attente en passant d'un extrait à l'autre.
+    chunks.current.forEach((blob, part) =>
+      requestSpeech(speech.current, part, blob),
+    );
+    let lastTime = -1;
+    const timer = setInterval(() => {
+      const media = player.current;
+      if (!media) return;
+      const offset = media.currentTime - (transcribedRange?.start ?? 0);
+      if (offset === lastTime && highlighted.current?.isConnected) return;
+      lastTime = offset;
+      const part = Math.floor(offset / CHUNK_SECONDS);
+      const blob = chunks.current[part];
+      const container = document.querySelector(
+        `#document [data-part="${part}"]`,
+      );
+      if (offset < 0 || !blob || !container) {
+        show(null, false);
+        return;
+      }
+      const known = speech.current.ready.get(part);
+      if (!known) {
+        requestSpeech(speech.current, part, blob);
+        return;
+      }
+      const { elements, weights } = karaokeWords(container);
+      const index = wordAt(weights, known, offset - part * CHUNK_SECONDS);
+      show(index >= 0 ? elements[index] : null, !media.paused);
+    }, 120);
+    return () => {
+      clearInterval(timer);
+      show(null, false);
+    };
+  }, [karaokeActive, transcribedRange]);
 
   if (!ready) {
     return (
@@ -1227,6 +1357,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     historyEntry.current = null;
     setHistoryId(null);
     lastSaved.current = "";
+    speech.current = { ready: new Map(), loading: new Map() };
     setTranscribedRange(null);
     setVocalizedPages(null);
     setParts([]);
@@ -1571,6 +1702,26 @@ export default function Transcriber({ ready }: { ready: boolean }) {
             Annuler
           </button>
         </span>
+        {showPlayer &&
+          resultInfo?.playable &&
+          editingWord.current?.part === editing?.part &&
+          chunks.current[editing?.part ?? -1] && (
+            <span
+              dir="ltr"
+              className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm"
+            >
+              <button
+                type="button"
+                onClick={listenToWord}
+                className="rounded border border-brand-400 bg-brand-50 px-3 py-1 text-brand-800 hover:bg-brand-100"
+              >
+                ▶ Écouter ce mot
+              </button>
+              <span className="text-stone-500">
+                La lecture démarre un peu avant le mot (position estimée).
+              </span>
+            </span>
+          )}
         <span
           dir="ltr"
           className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm"
@@ -1586,6 +1737,33 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         </span>
       </span>
     );
+  }
+
+  // Retient le rang du mot cliqué parmi les mots de sa partie (avant que la fenêtre de
+  // correction ne le remplace), pour « Écouter ce mot ».
+  function rememberWord(element: Element, part: number) {
+    const container = element.closest("[data-part]");
+    if (!container) {
+      editingWord.current = null;
+      return;
+    }
+    const { elements, weights } = karaokeWords(container);
+    const index = elements.indexOf(element);
+    editingWord.current = index >= 0 ? { part, index, weights } : null;
+  }
+
+  // Lecture à partir du mot en cours de correction (une seconde avant, position estimée).
+  async function listenToWord() {
+    const word = editingWord.current;
+    const blob = word && chunks.current[word.part];
+    if (!word || !blob) return;
+    const known = await requestSpeech(speech.current, word.part, blob);
+    const start = transcribedRange?.start ?? 0;
+    const time =
+      start +
+      word.part * CHUNK_SECONDS +
+      wordStart(word.weights, known, word.index);
+    playFrom(Math.max(start, time - 1));
   }
 
   // Mot marqué : en rouge (à vérifier) ou souligné en vert (corrigé), cliquable ;
@@ -1611,7 +1789,11 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               ? "Mot à vérifier : cliquez pour le corriger"
               : "Mot corrigé : cliquez pour le modifier"
           }
-          onClick={() => startEditing(part, { n }, markAt(parts[part], n))}
+          data-k=""
+          onClick={(event) => {
+            rememberWord(event.currentTarget, part);
+            startEditing(part, { n }, markAt(parts[part], n));
+          }}
           className={
             kind === "doubt"
               ? "text-red-600 underline decoration-dotted underline-offset-4 hover:bg-red-50"
@@ -1641,9 +1823,11 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           role="button"
           tabIndex={-1}
           title="Cliquez pour corriger ce mot"
-          onClick={() =>
-            startEditing(part, { start, end }, parts[part].slice(start, end))
-          }
+          data-k=""
+          onClick={(event) => {
+            rememberWord(event.currentTarget, part);
+            startEditing(part, { start, end }, parts[part].slice(start, end));
+          }}
           className="cursor-pointer rounded hover:bg-gold-100"
         >
           {word}
@@ -1669,6 +1853,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 ? `Verset remplacé par le texte officiel : ${passage.reference}. Cliquez pour les détails.`
                 : "Remplacement annulé (texte de l'IA). Cliquez pour rétablir le texte officiel."
             }
+            data-k="q"
             onClick={() => setOpenQuran(open ? null : { part, n })}
             className={
               passage.on
@@ -2418,6 +2603,27 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         {sideBySide && (
           <div className="no-print sticky top-0 z-10 -mx-2 bg-white px-2 py-2 lg:order-2 lg:top-4 lg:mx-0 lg:px-0">
             {renderPlayer()}
+            {resultInfo?.playable && (
+              <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={karaoke}
+                  onChange={(event) => setKaraoke(event.target.checked)}
+                  className="mt-1"
+                  style={{ accentColor: "#145433" }}
+                />
+                <span>
+                  <span className="rounded bg-[#f8dd8a] px-1 font-medium text-brand-900">
+                    Karaoké
+                  </span>{" "}
+                  : surligner le mot prononcé pendant l&apos;écoute
+                  <span className="block text-xs text-stone-500">
+                    Position estimée d&apos;après les pauses de la voix : léger
+                    décalage possible.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
         )}
 
@@ -2757,7 +2963,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
                 <div className="mt-4 space-y-6 rounded-2xl border border-gold-200 bg-paper p-6 text-stone-900 shadow-inner sm:p-8">
                   {parts.map((text, index) =>
                     text.trim() === "" ? null : (
-                      <div key={index}>
+                      <div key={index} data-part={index}>
                         {resultVocalizeOnly ? (
                           // Inutile s'il n'y a qu'une partie, ou si Google a déjà indiqué chaque page.
                           sectionLabels[index] &&
