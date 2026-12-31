@@ -68,6 +68,16 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
     Les parties déjà faites sont gardées ; message « … arrêté : N partie(s) sur T » avec « Reprendre ».
     Après un arrêt, le texte obtenu peut être traduit et téléchargé (PDF, Word).
 
+13. Historique (bouton « 🕘 Historique » à côté des onglets), gardé UNIQUEMENT dans le navigateur
+    (IndexedDB, `lib/history.ts`, écran `app/components/History.tsx`) : rien sur le serveur, la règle
+    « aucun fichier utilisateur conservé » reste vraie. Chaque texte est enregistré tout seul à la fin
+    du travail (ou à son arrêt), puis à chaque correction, suppression de mot, verset annulé,
+    traduction ou titre changé. Rouvrir (dans son onglet, tel qu'il était ; sans lecteur pour un
+    audio), renommer, supprimer, tout effacer, rechercher (avec ou sans harakat). « Exporter tout
+    l'historique » (fichier .json) et « Importer un historique » pour la copie de sécurité. Le nom
+    proposé suit le texte tant qu'il n'est pas renommé. L'historique est propre à chaque appareil et
+    navigateur ; plus tard, si je le demande : version en ligne avec Supabase.
+
 Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Facebook, TikTok) pour le redonner à l'utilisateur.
 
 ## Choix techniques
