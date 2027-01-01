@@ -111,3 +111,21 @@ test("lecture d'un WAV 16 bits mono", () => {
   assert.equal(read.sampleRate, RATE);
   assert.deepEqual([...read.samples], [...samples]);
 });
+
+test("recalage : le mot indiqué commence à l'instant donné, les autres se répartissent autour", async () => {
+  const { wordStarts } = await import("../lib/karaoke.ts");
+  const speech = { duration: 10, intervals: [[0, 10]] };
+  const weights = [1, 1, 1, 1, 1];
+  // Sans recalage : 2 s par mot.
+  assert.deepEqual(wordStarts(weights, speech), [0, 2, 4, 6, 8]);
+  // Le 4e mot est entendu à 4 s : les 3 premiers se partagent 0-4 s, les 2 derniers 4-10 s.
+  const starts = wordStarts(weights, speech, [{ index: 3, time: 4 }]);
+  assert.deepEqual(starts.map((t) => Math.round(t * 100) / 100), [0, 1.33, 2.67, 4, 7]);
+});
+
+test("nombre de mots cliquables : mots, mots marqués, verset en un seul bloc", async () => {
+  const { countWordUnits } = await import("../lib/text.ts");
+  assert.equal(countWordUnits("قال الشيخ رحمه الله."), 4);
+  assert.equal(countWordUnits("قال ⟦الشيخ⟧ ⟨رحمه⟩ الله"), 4);
+  assert.equal(countWordUnits("قال تعالى: ⟪on|Al-Ikhlas 1|قُلْ هُوَ اللَّهُ أَحَدٌ|قل هو الله أحد⟫.\nثم قال"), 5);
+});

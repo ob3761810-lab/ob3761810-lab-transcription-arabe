@@ -100,49 +100,82 @@ export function wordWeight(text: string, arabicOnly = false): number {
   return (letters?.length ?? 0) + 1.5;
 }
 
-const totalSpeech = (speech: Speech) =>
-  speech.intervals.reduce((sum, [start, end]) => sum + (end - start), 0);
+// Point de recalage donné par l'utilisateur : le mot numéro `index` est dit à l'instant `time`
+// (secondes depuis le début de l'extrait).
+export type Anchor = { index: number; time: number };
 
-// Temps de parole écoulé à l'instant `time` de l'extrait.
-function spokenAt(speech: Speech, time: number): number {
-  let spoken = 0;
-  for (const [start, end] of speech.intervals) {
-    if (time <= start) break;
-    spoken += Math.min(time, end) - start;
-  }
-  return spoken;
+// Moments de parole compris entre `from` et `to` (secondes).
+function clip(speech: Speech, from: number, to: number): [number, number][] {
+  return speech.intervals
+    .map(([start, end]): [number, number] => [
+      Math.max(start, from),
+      Math.min(end, to),
+    ])
+    .filter(([start, end]) => end > start);
 }
 
-// Instant de l'extrait où l'on a parlé pendant `spoken` secondes.
-function timeAtSpoken(speech: Speech, spoken: number): number {
+// Instant où l'on a parlé pendant `spoken` secondes dans ces moments de parole.
+function timeAtSpoken(intervals: [number, number][], spoken: number): number {
   let left = spoken;
-  for (const [start, end] of speech.intervals) {
+  for (const [start, end] of intervals) {
     // `<` : un mot qui commence juste après une pause commence après celle-ci.
     if (left < end - start) return start + left;
     left -= end - start;
   }
-  return speech.intervals.at(-1)?.[1] ?? 0;
+  return intervals.at(-1)?.[1] ?? 0;
+}
+
+// Heure de début estimée de chaque mot de l'extrait. Les mots sont répartis sur la parole selon
+// leur poids ; les points de recalage (s'il y en a) coupent l'extrait en morceaux répartis à part.
+export function wordStarts(
+  weights: number[],
+  speech: Speech,
+  anchors: Anchor[] = [],
+): number[] {
+  const first = speech.intervals[0]?.[0] ?? 0;
+  const last = speech.intervals.at(-1)?.[1] ?? speech.duration;
+  const points = [
+    { index: 0, time: first },
+    ...anchors
+      .filter((anchor) => anchor.index > 0 && anchor.index < weights.length)
+      .sort((a, b) => a.index - b.index),
+    { index: weights.length, time: last },
+  ].filter((point, i, all) => i === 0 || point.time >= all[i - 1].time);
+  const starts = new Array<number>(weights.length).fill(0);
+  for (let p = 0; p + 1 < points.length; p++) {
+    const { index: from, time: begin } = points[p];
+    const { index: to, time: end } = points[p + 1];
+    if (to <= from) continue;
+    const intervals = clip(speech, begin, end);
+    const spoken = intervals.reduce((sum, [a, b]) => sum + (b - a), 0);
+    const total = weights
+      .slice(from, to)
+      .reduce((sum, weight) => sum + weight, 0);
+    let cumulated = 0;
+    for (let i = from; i < to; i++) {
+      starts[i] =
+        spoken > 0 && total > 0
+          ? timeAtSpoken(intervals, (cumulated / total) * spoken)
+          : begin + ((end - begin) * (i - from)) / (to - from);
+      cumulated += weights[i];
+    }
+  }
+  return starts;
 }
 
 // Numéro du mot prononcé à l'instant `time` (secondes depuis le début de l'extrait),
-// ou -1 avant le premier mot.
+// ou -1 avant le premier mot. Pendant une pause, le dernier mot prononcé reste surligné.
 export function wordAt(
   weights: number[],
   speech: Speech,
   time: number,
+  anchors: Anchor[] = [],
 ): number {
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  const spokenTotal = totalSpeech(speech);
-  if (total <= 0 || spokenTotal <= 0 || time < (speech.intervals[0]?.[0] ?? 0))
-    return -1;
-  const target = (spokenAt(speech, time) / spokenTotal) * total;
-  let cumulated = 0;
-  for (let i = 0; i < weights.length; i++) {
-    cumulated += weights[i];
-    // `<=` : pendant une pause, le dernier mot prononcé reste surligné.
-    if (target <= cumulated) return i;
-  }
-  return weights.length - 1;
+  if (weights.length === 0) return -1;
+  const starts = wordStarts(weights, speech, anchors);
+  let index = -1;
+  for (let i = 0; i < starts.length && starts[i] <= time; i++) index = i;
+  return index;
 }
 
 // Instant (secondes depuis le début de l'extrait) où commence le mot numéro `index`.
@@ -150,11 +183,7 @@ export function wordStart(
   weights: number[],
   speech: Speech,
   index: number,
+  anchors: Anchor[] = [],
 ): number {
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  if (total <= 0) return 0;
-  const before = weights
-    .slice(0, index)
-    .reduce((sum, weight) => sum + weight, 0);
-  return timeAtSpoken(speech, (before / total) * totalSpeech(speech));
+  return wordStarts(weights, speech, anchors)[index] ?? 0;
 }

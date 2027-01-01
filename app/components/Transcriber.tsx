@@ -27,6 +27,7 @@ import {
   wordAt,
   wordStart,
   wordWeight,
+  type Anchor,
   type Speech,
 } from "@/lib/karaoke";
 import {
@@ -60,6 +61,7 @@ import {
   formatTime,
   isArabic,
   joinCutSentence,
+  countWordUnits,
   parseClock,
   markAt,
   markWord,
@@ -374,6 +376,31 @@ function karaokeWords(container: Element): {
   };
 }
 
+// Mots dits pendant l'extrait audio `chunk`. À l'écran, la fin d'une phrase coupée (ou d'un verset)
+// est recollée à la partie précédente : les `carries[k]` derniers mots de la partie k ont été dits
+// pendant l'extrait k + 1. Les mots d'un extrait sont donc : la fin « recollée » de la partie
+// précédente, puis la partie elle-même sans sa propre fin recollée.
+function chunkWords(
+  chunk: number,
+  carries: number[],
+): { elements: Element[]; weights: number[] } {
+  const partWords = (part: number) => {
+    const container = document.querySelector(`#document [data-part="${part}"]`);
+    return container ? karaokeWords(container) : { elements: [], weights: [] };
+  };
+  const before = partWords(chunk - 1);
+  const own = partWords(chunk);
+  const carriedIn =
+    chunk > 0 ? Math.min(carries[chunk - 1] ?? 0, before.elements.length) : 0;
+  const carriedOut = Math.min(carries[chunk] ?? 0, own.elements.length);
+  const from = before.elements.length - carriedIn;
+  const to = own.elements.length - carriedOut;
+  return {
+    elements: [...before.elements.slice(from), ...own.elements.slice(0, to)],
+    weights: [...before.weights.slice(from), ...own.weights.slice(0, to)],
+  };
+}
+
 type SpeechCache = {
   ready: Map<number, Speech>;
   loading: Map<number, Promise<Speech>>;
@@ -568,12 +595,19 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   const [karaoke, setKaraoke] = useState(true);
   const speech = useRef<SpeechCache>({ ready: new Map(), loading: new Map() });
   const highlighted = useRef<Element | null>(null);
-  // Mot en cours de correction : partie, rang à l'écran et poids des mots (« Écouter ce mot »).
+  // Mot en cours de correction : partie affichée, extrait audio où il est dit, rang dans cet
+  // extrait, poids des mots de l'extrait, et position du lecteur au moment du clic.
   const editingWord = useRef<{
     part: number;
+    chunk: number;
     index: number;
     weights: number[];
+    offset: number | null;
   } | null>(null);
+  // Fin de phrase recollée : nombre de mots de la partie k dits pendant l'extrait k + 1.
+  const carries = useRef<number[]>([]);
+  // Recalages donnés par l'utilisateur (« ce mot est dit maintenant »), par extrait.
+  const anchors = useRef<Map<number, Anchor[]>>(new Map());
   // Lecteur audio ou vidéo, pour y aller au minutage cliqué.
   const player = useRef<HTMLMediaElement | null>(null);
   // Position de lecture gardée quand le lecteur change de place (sous la zone de dépôt → à droite).
@@ -849,22 +883,24 @@ export default function Transcriber({ ready }: { ready: boolean }) {
       const offset = media.currentTime - (transcribedRange?.start ?? 0);
       if (offset === lastTime && highlighted.current?.isConnected) return;
       lastTime = offset;
-      const part = Math.floor(offset / CHUNK_SECONDS);
-      const blob = chunks.current[part];
-      const container = document.querySelector(
-        `#document [data-part="${part}"]`,
-      );
-      if (offset < 0 || !blob || !container) {
+      const chunk = Math.floor(offset / CHUNK_SECONDS);
+      const blob = chunks.current[chunk];
+      if (offset < 0 || !blob) {
         show(null, false);
         return;
       }
-      const known = speech.current.ready.get(part);
+      const known = speech.current.ready.get(chunk);
       if (!known) {
-        requestSpeech(speech.current, part, blob);
+        requestSpeech(speech.current, chunk, blob);
         return;
       }
-      const { elements, weights } = karaokeWords(container);
-      const index = wordAt(weights, known, offset - part * CHUNK_SECONDS);
+      const { elements, weights } = chunkWords(chunk, carries.current);
+      const index = wordAt(
+        weights,
+        known,
+        offset - chunk * CHUNK_SECONDS,
+        anchors.current.get(chunk),
+      );
       show(index >= 0 ? elements[index] : null, !media.paused);
     }, 120);
     return () => {
@@ -1204,6 +1240,16 @@ export default function Transcriber({ ready }: { ready: boolean }) {
           if (across && across[0] !== previousText) before = across[0];
           if (across) partText = across[1];
         }
+        // Karaoké : nombre de mots de cet extrait recollés à la partie précédente (ils y sont dits
+        // plus tard, pendant cet extrait). Un verset réuni compte pour un seul bloc, dans la partie
+        // précédente : ses mots ne sont pas comptés ici.
+        if (i > 0) {
+          const grown =
+            countWordUnits(before ?? collected[i - 1] ?? "") -
+            countWordUnits(collected[i - 1] ?? "");
+          const left = countWordUnits(text) - countWordUnits(partText);
+          carries.current[i - 1] = Math.max(0, Math.min(grown, left));
+        }
         const current = partText;
         if (before !== null) collected[i - 1] = before;
         collected[i] = current;
@@ -1393,6 +1439,8 @@ export default function Transcriber({ ready }: { ready: boolean }) {
     setHistoryId(null);
     lastSaved.current = "";
     speech.current = { ready: new Map(), loading: new Map() };
+    carries.current = [];
+    anchors.current = new Map();
     setTranscribedRange(null);
     setVocalizedPages(null);
     setParts([]);
@@ -1740,7 +1788,7 @@ export default function Transcriber({ ready }: { ready: boolean }) {
         {showPlayer &&
           resultInfo?.playable &&
           editingWord.current?.part === editing?.part &&
-          chunks.current[editing?.part ?? -1] && (
+          chunks.current[editingWord.current?.chunk ?? -1] && (
             <span
               dir="ltr"
               className="flex flex-wrap items-center gap-2 border-t border-stone-200 pt-2 text-sm"
@@ -1752,9 +1800,19 @@ export default function Transcriber({ ready }: { ready: boolean }) {
               >
                 ▶ Écouter ce mot
               </button>
-              <span className="text-stone-500">
-                La lecture démarre un peu avant le mot (position estimée).
-              </span>
+              {karaoke &&
+                editingWord.current?.offset != null &&
+                Math.floor(editingWord.current.offset / CHUNK_SECONDS) ===
+                  editingWord.current.chunk && (
+                  <button
+                    type="button"
+                    onClick={anchorWord}
+                    title="Le karaoké se recale : ce mot est celui qu'on entendait au moment du clic"
+                    className="rounded border border-[#e3c15a] bg-[#fbf0c8] px-3 py-1 text-brand-900 hover:bg-[#f8dd8a]"
+                  >
+                    🎯 On entend ce mot maintenant : recaler le karaoké
+                  </button>
+                )}
             </span>
           )}
         <span
@@ -1777,27 +1835,52 @@ export default function Transcriber({ ready }: { ready: boolean }) {
   // Retient le rang du mot cliqué parmi les mots de sa partie (avant que la fenêtre de
   // correction ne le remplace), pour « Écouter ce mot ».
   function rememberWord(element: Element, part: number) {
-    const container = element.closest("[data-part]");
-    if (!container) {
-      editingWord.current = null;
+    editingWord.current = null;
+    // Le mot appartient à l'extrait de sa partie, ou au suivant s'il est dans la fin recollée.
+    for (const chunk of [part, part + 1]) {
+      const { elements, weights } = chunkWords(chunk, carries.current);
+      const index = elements.indexOf(element);
+      if (index < 0) continue;
+      const media = player.current;
+      const offset = media
+        ? media.currentTime - (transcribedRange?.start ?? 0)
+        : null;
+      editingWord.current = { part, chunk, index, weights, offset };
       return;
     }
-    const { elements, weights } = karaokeWords(container);
-    const index = elements.indexOf(element);
-    editingWord.current = index >= 0 ? { part, index, weights } : null;
+  }
+
+  // Recalage : le mot cliqué est celui qu'on entendait au moment du clic. Le karaoké de cet extrait
+  // repart de là (les mots avant et après sont répartis de part et d'autre).
+  function anchorWord() {
+    const word = editingWord.current;
+    if (!word || word.offset === null) return;
+    const time = Math.max(0, word.offset - word.chunk * CHUNK_SECONDS - 0.3);
+    const list = (anchors.current.get(word.chunk) ?? []).filter(
+      (anchor) => anchor.index !== word.index,
+    );
+    anchors.current.set(word.chunk, [...list, { index: word.index, time }]);
+    highlighted.current?.classList.remove("karaoke-word");
+    highlighted.current = null;
+    setEditing(null);
   }
 
   // Lecture à partir du mot en cours de correction (une seconde avant, position estimée).
   async function listenToWord() {
     const word = editingWord.current;
-    const blob = word && chunks.current[word.part];
+    const blob = word && chunks.current[word.chunk];
     if (!word || !blob) return;
-    const known = await requestSpeech(speech.current, word.part, blob);
+    const known = await requestSpeech(speech.current, word.chunk, blob);
     const start = transcribedRange?.start ?? 0;
     const time =
       start +
-      word.part * CHUNK_SECONDS +
-      wordStart(word.weights, known, word.index);
+      word.chunk * CHUNK_SECONDS +
+      wordStart(
+        word.weights,
+        known,
+        word.index,
+        anchors.current.get(word.chunk),
+      );
     playFrom(Math.max(start, time - 1));
   }
 
