@@ -452,8 +452,38 @@ export type Passage = {
   official: string;
 };
 
+// Mots qui annoncent une citation du Coran juste avant un passage : « قال تعالى », « قوله تعالى »,
+// « قال الله عز وجل », « سبحانه », « الآية »… Avec eux, une basmala ou une invocation est bien un verset.
+const CITATION_WORDS = new Set([
+  "تعالي",
+  "سبحانه",
+  "قوله",
+  "الايه",
+  "وجل",
+  "جلاله",
+  "تبارك",
+]);
+const CITATION_VERBS = new Set(["قال", "يقول", "وقال", "فقال", "ويقول"]);
+function isCitation(before: string[]): boolean {
+  return before.some(
+    (word, i) =>
+      CITATION_WORDS.has(word) ||
+      (word === "الله" && CITATION_VERBS.has(before[i - 1])),
+  );
+}
+
+// Contexte d'un passage : les mots qui le précèdent dans la même phrase (4 au plus, forme normalisée).
+type Context = { lineStart: boolean; before: string[]; firstWord: string };
+
+// Réponse d'`accept` : un passage à remplacer, rien (on essaie plus loin), ou `SKIP` : ces mots
+// ne sont pas un verset (formule d'ouverture, invocation), on passe après sans rien remplacer.
+const SKIP = "skip";
+
 // Vérifie qu'un alignement est assez sûr pour remplacer le texte.
-function accept(alignment: Alignment, lineStart: boolean): Passage | null {
+function accept(
+  alignment: Alignment,
+  context: Context,
+): Passage | null | typeof SKIP {
   const { words } = loadCorpus();
   const { quranStart: qs, quranEnd: qe } = alignment;
   const n = qe - qs + 1;
@@ -461,17 +491,35 @@ function accept(alignment: Alignment, lineStart: boolean): Passage | null {
     .slice(qs, qe + 1)
     .map((word) => word.display)
     .join(" ");
+  const cited = isCitation(context.before);
 
-  // Basmala : remplacée seulement si elle est seule sur sa ligne ou en tête de ligne (titre, début
-  // de bloc), et écrite exactement. Citée au milieu d'une phrase (« متبركاً بإسم الله الرحمن الرحيم »),
-  // elle reste telle que l'auteur l'a écrite.
+  // Formule d'ouverture : « بسم الله الرحمن الرحيم », seule ou suivie de « الحمد لله رب العالمين »
+  // (début d'un cours, d'un livre, d'un chapitre). Ce n'est pas une récitation : le texte de l'auteur
+  // reste tel quel. Verset seulement s'il est annoncé comme citation (« قال تعالى ») ou si la
+  // récitation d'al-Fātiḥa continue au-delà (« الرحمن الرحيم مالك يوم الدين »).
+  const startsWithBasmala = BASMALA_NORM.every(
+    (word, i) => words[qs + i]?.norm === word,
+  );
+  // Versets 0 et 1 du fichier : al-Fātiḥa 1 (basmala) et 2 (« الحمد لله رب العالمين »).
+  // Une autre sourate récitée depuis sa basmala reste un verset.
+  const openingOnly = words[qs].verse === 0 && words[qe].verse <= 1;
   if (
-    n === BASMALA_NORM.length &&
-    BASMALA_NORM.every((word, i) => words[qs + i].norm === word)
+    startsWithBasmala &&
+    !cited &&
+    (n === BASMALA_NORM.length || openingOnly)
   ) {
-    return lineStart && alignment.errors === 0 && alignment.exact === n
-      ? { start: 0, end: 0, reference: "Basmala", official }
-      : null;
+    return SKIP;
+  }
+
+  // Invocation : « اللهم لا علم لنا إلا ما علمتنا » reprend des mots du Coran, mais le cheikh
+  // invoque, il ne récite pas. Un passage qui suit « اللهم » (ou commence par lui) n'est pas remplacé,
+  // sauf s'il est annoncé comme citation du Coran.
+  if (
+    !cited &&
+    (context.firstWord === "اللهم" ||
+      context.before.slice(-3).includes("اللهم"))
+  ) {
+    return SKIP;
   }
 
   if (n < SETTINGS.minWords) return null;
@@ -521,6 +569,20 @@ function istiadhaAt(tokens: Token[], t: number): boolean {
   return ISTIADHA_NORM.every((word, i) => tokens[t + i]?.norm === word);
 }
 
+// Mots qui précèdent le mot `index` dans la même phrase (une fin de phrase ou de ligne arrête).
+function contextAt(text: string, tokens: Token[], index: number): Context {
+  const before: string[] = [];
+  for (let i = index - 1; i >= 0 && before.length < 4; i--) {
+    if (/[.!?؟\n]/.test(text.slice(tokens[i].end, tokens[i + 1].start))) break;
+    before.unshift(tokens[i].norm);
+  }
+  return {
+    lineStart: tokens[index].lineStart,
+    before,
+    firstWord: tokens[index].norm,
+  };
+}
+
 // Trouve tous les passages coraniques d'un texte.
 export function findPassages(text: string): Passage[] {
   const tokens = tokenize(text);
@@ -539,9 +601,14 @@ export function findPassages(text: string): Passage[] {
       continue;
     }
     const alignment = bestAlignmentAt(tokens, t, floor);
-    const passage =
-      alignment && accept(alignment, tokens[alignment.textStart].lineStart);
-    if (alignment && passage) {
+    const passage = alignment
+      ? accept(alignment, contextAt(text, tokens, alignment.textStart))
+      : null;
+    if (alignment && passage === SKIP) {
+      // Formule d'ouverture ou invocation : ces mots restent ceux de l'auteur, et aucun morceau
+      // n'est repris plus loin comme « extrait ».
+      t = floor = alignment.textEnd + 1;
+    } else if (alignment && passage !== null && passage !== SKIP) {
       passages.push({
         ...passage,
         start: tokens[alignment.textStart].start,
