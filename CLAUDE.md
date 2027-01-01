@@ -84,8 +84,13 @@ Je veux une application simple, clé en main et gratuite. Pas de réglages compl
     parole et silences repérés dans chaque extrait de 2 minutes (énergie du son), mots répartis sur
     la parole selon leur nombre de lettres (harakat non comptées). Mots à l'écran repérés par
     `data-k` (verset remplacé : un bloc, `data-k="q"`), parties par `data-part`. Dans la fenêtre de
-    correction : « ▶ Écouter ce mot » (lecture une seconde avant le mot). Mesuré sur un cours de
-    synthèse vocale de 3 min avec pauses : 91 % des mots exacts, tous à un mot près.
+    correction : « ▶ Écouter ce mot » (lecture une seconde avant le mot) et « 🎯 On entend ce mot
+    maintenant : recaler le karaoké » (point de recalage = position du lecteur au clic, moins 0,3 s ;
+    les mots de l'extrait sont répartis de part et d'autre, `Anchor` dans `lib/karaoke.ts`).
+    Fin de phrase (ou verset) recollée à la partie précédente : ces mots restent comptés dans l'extrait
+    où ils sont dits (`carries` : nombre de mots recollés, `countWordUnits` ; `chunkWords`).
+    Mesuré sur un cours de synthèse vocale de 3 min, avec pauses et une phrase coupée à 2:00 :
+    91 % des mots exacts, tous à un mot près (11 % avant la prise en compte des phrases recollées).
     Pas de karaoké pour un texte rouvert depuis l'historique (pas de fichier audio).
 
 Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Facebook, TikTok) pour le redonner à l'utilisateur.

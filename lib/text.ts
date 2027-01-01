@@ -21,7 +21,9 @@ export function formatTime(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const rest = String(Math.floor(seconds % 60)).padStart(2, "0");
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
+    : `${minutes}:${rest}`;
 }
 
 // Lit une heure tapée par l'utilisateur : « 12:30 », « 1:02:03 », ou « 12 » (12 minutes).
@@ -48,7 +50,11 @@ const hasArabic = (text: string) => /[\u0600-\u06FF]/.test(text);
 // - sinon, un paragraphe se termine à une fin de phrase quand il a au moins `minWords` mots
 //   (au plus `maxWords` : coupé à la fin de ligne suivante), ou quand la langue change (arabe / français).
 // Les mots ne changent jamais : seuls les retours à la ligne sont déplacés.
-export function toParagraphs(text: string, minWords = 45, maxWords = 140): string {
+export function toParagraphs(
+  text: string,
+  minWords = 45,
+  maxWords = 140,
+): string {
   const paragraphs: string[] = [];
   for (const block of text.replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
     let current = "";
@@ -61,10 +67,16 @@ export function toParagraphs(text: string, minWords = 45, maxWords = 140): strin
     for (const raw of block.split("\n")) {
       const line = raw.trim();
       if (!line) continue;
-      if (current && hasArabic(line) !== hasArabic(current) && SENTENCE_END.test(current)) end();
+      if (
+        current &&
+        hasArabic(line) !== hasArabic(current) &&
+        SENTENCE_END.test(current)
+      )
+        end();
       current = current ? `${current} ${line}` : line;
       words += line.split(/\s+/).length;
-      if ((words >= minWords && SENTENCE_END.test(line)) || words >= maxWords) end();
+      if ((words >= minWords && SENTENCE_END.test(line)) || words >= maxWords)
+        end();
     }
     end();
   }
@@ -73,14 +85,23 @@ export function toParagraphs(text: string, minWords = 45, maxWords = 140): strin
 
 // Sépare le début d'un texte jusqu'à la première fin de phrase (hors versets ⟪…⟫), si elle arrive
 // dans les `maxWords` premiers mots. Sert à recoller une phrase coupée entre deux extraits de 2 minutes.
-export function splitFirstSentence(text: string, maxWords = 40): [string, string] | null {
+export function splitFirstSentence(
+  text: string,
+  maxWords = 40,
+): [string, string] | null {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (char === "⟪") depth++;
     else if (char === "⟫") depth--;
-    else if (char === "\n") return null; // fin du premier paragraphe sans fin de phrase
-    else if (depth === 0 && /[.!?؟]/.test(char) && text[i + 1] !== "." && text[i - 1] !== ".") {
+    else if (char === "\n")
+      return null; // fin du premier paragraphe sans fin de phrase
+    else if (
+      depth === 0 &&
+      /[.!?؟]/.test(char) &&
+      text[i + 1] !== "." &&
+      text[i - 1] !== "."
+    ) {
       let cut = i + 1;
       while (cut < text.length && /["»”')\].!?؟…]/.test(text[cut])) cut++;
       const head = text.slice(0, cut).trim();
@@ -93,7 +114,10 @@ export function splitFirstSentence(text: string, maxWords = 40): [string, string
 
 // Recolle la fin d'une phrase coupée entre deux extraits : renvoie le texte précédent complété et la suite
 // du nouvel extrait, ou null si rien n'est à recoller. Les « ... » de la coupure sont retirés.
-export function joinCutSentence(previous: string, next: string): [string, string] | null {
+export function joinCutSentence(
+  previous: string,
+  next: string,
+): [string, string] | null {
   if (!endsMidSentence(previous)) return null;
   const cut = splitFirstSentence(next.replace(ELLIPSIS_START, ""));
   if (!cut) return null;
@@ -120,7 +144,8 @@ const DOUBT = /⟦[^⟦⟧⟨⟩]*⟧/g;
 // Passage coranique remplacé par le texte officiel (voir lib/quran.ts) :
 // ⟪on|référence|texte officiel|texte de l'IA⟫ ; « off » quand l'utilisateur a annulé le remplacement.
 const QURAN = /⟪(on|off)\|([^|⟪⟫]*)\|([^|⟪⟫]*)\|([^|⟪⟫]*)⟫/g;
-const ANY_MARK = /⟦([^⟦⟧⟨⟩]*)⟧|⟨([^⟦⟧⟨⟩]*)⟩|⟪(on|off)\|([^|⟪⟫]*)\|([^|⟪⟫]*)\|([^|⟪⟫]*)⟫/g;
+const ANY_MARK =
+  /⟦([^⟦⟧⟨⟩]*)⟧|⟨([^⟦⟧⟨⟩]*)⟩|⟪(on|off)\|([^|⟪⟫]*)\|([^|⟪⟫]*)\|([^|⟪⟫]*)⟫/g;
 
 export type Segment =
   | { text: string; kind: "normal"; start: number } // start : position dans la ligne
@@ -133,51 +158,95 @@ export function splitMarks(line: string): Segment[] {
   let last = 0;
   for (const match of line.matchAll(ANY_MARK)) {
     if (match.index > last) {
-      segments.push({ text: line.slice(last, match.index), kind: "normal", start: last });
+      segments.push({
+        text: line.slice(last, match.index),
+        kind: "normal",
+        start: last,
+      });
     }
-    if (match[1] !== undefined) segments.push({ text: match[1], kind: "doubt" });
-    else if (match[2] !== undefined) segments.push({ text: match[2], kind: "fixed" });
+    if (match[1] !== undefined)
+      segments.push({ text: match[1], kind: "doubt" });
+    else if (match[2] !== undefined)
+      segments.push({ text: match[2], kind: "fixed" });
     else {
       const on = match[3] === "on";
-      segments.push({ text: on ? match[5] : match[6], kind: "quran", on, reference: match[4] });
+      segments.push({
+        text: on ? match[5] : match[6],
+        kind: "quran",
+        on,
+        reference: match[4],
+      });
     }
     last = match.index + match[0].length;
   }
-  if (last < line.length) segments.push({ text: line.slice(last), kind: "normal", start: last });
+  if (last < line.length)
+    segments.push({ text: line.slice(last), kind: "normal", start: last });
   return segments;
 }
 
 // Découpe un morceau de texte en mots et en séparateurs (espaces, ponctuation),
 // avec la position de chaque morceau.
-export function splitWords(text: string): { text: string; start: number; word: boolean }[] {
+// Nombre de « mots » cliquables qu'un texte donne à l'écran : chaque mot ordinaire, chaque mot
+// marqué (rouge ou vert) et chaque verset remplacé (un seul bloc). Sert au karaoké.
+export function countWordUnits(text: string): number {
+  let count = 0;
+  for (const line of text.split("\n")) {
+    for (const segment of splitMarks(line)) {
+      count +=
+        segment.kind === "normal"
+          ? splitWords(segment.text).filter((word) => word.word).length
+          : 1;
+    }
+  }
+  return count;
+}
+
+export function splitWords(
+  text: string,
+): { text: string; start: number; word: boolean }[] {
   const pieces: { text: string; start: number; word: boolean }[] = [];
   let last = 0;
   for (const match of text.matchAll(/[\p{L}\p{M}]+/gu)) {
-    if (match.index > last) pieces.push({ text: text.slice(last, match.index), start: last, word: false });
+    if (match.index > last)
+      pieces.push({
+        text: text.slice(last, match.index),
+        start: last,
+        word: false,
+      });
     pieces.push({ text: match[0], start: match.index, word: true });
     last = match.index + match[0].length;
   }
-  if (last < text.length) pieces.push({ text: text.slice(last), start: last, word: false });
+  if (last < text.length)
+    pieces.push({ text: text.slice(last), start: last, word: false });
   return pieces;
 }
 
 // Remplace le texte entre `start` et `end` par `word`, marqué comme corrigé.
-export function replaceRange(text: string, start: number, end: number, word: string): string {
+export function replaceRange(
+  text: string,
+  start: number,
+  end: number,
+  word: string,
+): string {
   return `${text.slice(0, start)}⟨${word}⟩${text.slice(end)}`;
 }
 
 // Supprime le texte entre `start` et `end` (un mot ajouté par erreur), avec un seul espace
 // autour : celui d'après s'il y en a un, sinon celui d'avant (le mot était suivi d'une ponctuation).
 export function removeRange(text: string, start: number, end: number): string {
-  if (/[ \t]/.test(text[end] ?? "")) return text.slice(0, start) + text.slice(end + 1);
-  if (/[ \t]/.test(text[start - 1] ?? "")) return text.slice(0, start - 1) + text.slice(end);
+  if (/[ \t]/.test(text[end] ?? ""))
+    return text.slice(0, start) + text.slice(end + 1);
+  if (/[ \t]/.test(text[start - 1] ?? ""))
+    return text.slice(0, start - 1) + text.slice(end);
   return text.slice(0, start) + text.slice(end);
 }
 
 // Supprime le n-ième mot marqué (à vérifier ou corrigé), avec ses marques et un espace.
 export function removeMark(text: string, n: number): string {
   const match = [...text.matchAll(MARK)][n];
-  return match ? removeRange(text, match.index, match.index + match[0].length) : text;
+  return match
+    ? removeRange(text, match.index, match.index + match[0].length)
+    : text;
 }
 
 // Les parenthèses coraniques ﴿ ﴾ entourent les versets, pas l'isti'adha (formule, pas un verset).
@@ -189,7 +258,9 @@ export function quranBrackets(text: string, reference: string): string {
 export function toggleQuran(text: string, n: number): string {
   let count = 0;
   return text.replace(QURAN, (whole, state, reference, official, original) =>
-    count++ === n ? `⟪${state === "on" ? "off" : "on"}|${reference}|${official}|${original}⟫` : whole,
+    count++ === n
+      ? `⟪${state === "on" ? "off" : "on"}|${reference}|${official}|${original}⟫`
+      : whole,
   );
 }
 
@@ -224,17 +295,26 @@ export function removeMarks(text: string): string {
 // Texte sans les marques des mots corrigés, mais avec les mots à vérifier (pour la relecture).
 // Les passages coraniques remplacés sont retirés : le texte officiel n'est jamais relu par l'IA.
 export function removeFixedMarks(text: string): string {
-  return text.replace(QURAN, (whole, state) => (state === "on" ? " … " : showQuran(whole))).replace(/[⟨⟩]/g, "");
+  return text
+    .replace(QURAN, (whole, state) =>
+      state === "on" ? " … " : showQuran(whole),
+    )
+    .replace(/[⟨⟩]/g, "");
 }
 
 // Met en rouge (entoure de ⟦ ⟧) chaque apparition exacte de `word` qui n'est pas déjà marquée.
 export function markWord(text: string, word: string): string {
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const alone = new RegExp(`(?<![\\p{L}\\p{M}⟦⟨])${escaped}(?![\\p{L}\\p{M}⟧⟩])`, "gu");
+  const alone = new RegExp(
+    `(?<![\\p{L}\\p{M}⟦⟨])${escaped}(?![\\p{L}\\p{M}⟧⟩])`,
+    "gu",
+  );
   // Jamais à l'intérieur d'un passage coranique.
   return text
     .split(/(⟪[^⟪⟫]*⟫)/)
-    .map((piece) => (piece.startsWith("⟪") ? piece : piece.replace(alone, `⟦${word}⟧`)))
+    .map((piece) =>
+      piece.startsWith("⟪") ? piece : piece.replace(alone, `⟦${word}⟧`),
+    )
     .join("");
 }
 
@@ -255,8 +335,11 @@ export function splitText(text: string, size = 2500): string[] {
       add(paragraph);
       continue;
     }
-    for (const sentence of paragraph.match(/[^.!?؟۔]+[.!?؟۔]*\s*/g) ?? [paragraph]) {
-      for (let start = 0; start < sentence.length; start += size) add(sentence.slice(start, start + size));
+    for (const sentence of paragraph.match(/[^.!?؟۔]+[.!?؟۔]*\s*/g) ?? [
+      paragraph,
+    ]) {
+      for (let start = 0; start < sentence.length; start += size)
+        add(sentence.slice(start, start + size));
     }
   }
   if (current.trim()) pieces.push(current);
@@ -275,17 +358,30 @@ export function lineStyle(line: string): {
   stamp: string | null;
   skip: number;
 } {
-  if (line.startsWith("## ")) return { kind: "heading", heading: true, stamp: null, skip: 3 };
-  if (line.startsWith("@@ ")) return { kind: "verse", heading: false, stamp: null, skip: 3 };
-  if (line.startsWith("^^ ")) return { kind: "note", heading: false, stamp: null, skip: 3 };
-  if (/^— Page \d+ —$/.test(line.trim())) return { kind: "page", heading: false, stamp: null, skip: 0 };
+  if (line.startsWith("## "))
+    return { kind: "heading", heading: true, stamp: null, skip: 3 };
+  if (line.startsWith("@@ "))
+    return { kind: "verse", heading: false, stamp: null, skip: 3 };
+  if (line.startsWith("^^ "))
+    return { kind: "note", heading: false, stamp: null, skip: 3 };
+  if (/^— Page \d+ —$/.test(line.trim()))
+    return { kind: "page", heading: false, stamp: null, skip: 0 };
   const stamp = line.match(/^\[(\d+:\d{2}(?::\d{2})?)\] /);
-  return { kind: "text", heading: false, stamp: stamp?.[1] ?? null, skip: stamp?.[0].length ?? 0 };
+  return {
+    kind: "text",
+    heading: false,
+    stamp: stamp?.[1] ?? null,
+    skip: stamp?.[0].length ?? 0,
+  };
 }
 
 // Vers « sadr ‖ ʿajuz » : les deux hémistiches et la position du second dans `body`.
 export const VERSE_SEPARATOR = " ‖ ";
-export function splitVerse(body: string): { sadr: string; ajuz: string; ajuzStart: number } {
+export function splitVerse(body: string): {
+  sadr: string;
+  ajuz: string;
+  ajuzStart: number;
+} {
   const at = body.indexOf(VERSE_SEPARATOR);
   if (at === -1) return { sadr: body, ajuz: "", ajuzStart: body.length };
   return {
@@ -303,7 +399,8 @@ export function plainLines(text: string): string {
     .map((line) => {
       const { kind, skip } = lineStyle(line);
       const body = line.slice(skip);
-      if (kind !== "verse") return line.startsWith("## ") || line.startsWith("^^ ") ? body : line;
+      if (kind !== "verse")
+        return line.startsWith("## ") || line.startsWith("^^ ") ? body : line;
       const { sadr, ajuz } = splitVerse(body);
       return `${sadr} — ${ajuz}`;
     })
@@ -315,7 +412,9 @@ export function plainLines(text: string): string {
 export function toEditable(text: string): string {
   return text
     .replace(QURAN, (_, state, reference, official, original) =>
-      state === "on" ? `${quranBrackets(official, reference)} (${reference})` : original,
+      state === "on"
+        ? `${quranBrackets(official, reference)} (${reference})`
+        : original,
     )
     .replace(/[⟦⟧⟨⟩]/g, "")
     .split("\n")
