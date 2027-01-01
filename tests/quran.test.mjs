@@ -104,12 +104,35 @@ test("texte sans aucun verset : inchangé", () => {
   assert.equal(replaceQuranPassages(text), text);
 });
 
-test("basmala seule et isti'adha : texte officiel, sans numéro de verset", () => {
-  // Chacune en tête de sa ligne (seule règle où elles sont remplacées).
+test("isti'adha : formule, sans numéro de verset ; basmala d'ouverture : texte de l'auteur", () => {
   const result = replaceQuranPassages("أعوذ بالله من الشيطان الرجيم.\nبسم الله الرحمن الرحيم. نبدأ الدرس");
   assert.ok(result.includes("⟪on|Isti'adha (formule, pas un verset)|أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ|"));
-  assert.ok(result.includes(`⟪on|Basmala|${verse(1, 1)}|`));
-  assert.ok(result.endsWith(". نبدأ الدرس"));
+  // La basmala qui ouvre le cours n'est pas une récitation : rien n'est remplacé.
+  assert.ok(result.endsWith("\nبسم الله الرحمن الرحيم. نبدأ الدرس"));
+});
+
+test("ouverture « بسم الله الرحمن الرحيم الحمد لله رب العالمين » : pas un verset", () => {
+  const opening = "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ، وَأَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ";
+  assert.deepEqual(findPassages(opening), []);
+  // Annoncée comme citation, ou récitation d'al-Fātiḥa qui continue : c'est bien un verset.
+  const cited = findPassages("قال تعالى: بسم الله الرحمن الرحيم الحمد لله رب العالمين");
+  assert.deepEqual(cited.map((passage) => passage.reference), ["Al-Fatiha 1-2"]);
+  const recited = findPassages(
+    "ثم قرأ: بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم مالك يوم الدين",
+  );
+  assert.deepEqual(recited.map((passage) => passage.reference), ["Al-Fatiha 1-4"]);
+});
+
+test("invocation après « اللهم » : mots du Coran, mais pas un verset", () => {
+  const dua = "اللَّهُمَّ لَا عِلْمَ لَنَا إِلَّا مَا عَلَّمْتَنَا، اللَّهُمَّ عَلِّمْنَا مَا يَنْفَعُنَا";
+  assert.deepEqual(findPassages(dua), []);
+  assert.deepEqual(findPassages("اللهم ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار"), []);
+  // Le même passage annoncé comme citation du Coran reste un verset.
+  const cited = findPassages("قال تعالى: لا علم لنا إلا ما علمتنا");
+  assert.deepEqual(cited.map((passage) => passage.reference), ["Al-Baqara 32 (extrait)"]);
+  // Une fin de phrase avant le passage coupe le lien avec « اللهم ».
+  const after = findPassages("نسأل الله العافية، اللهم آمين. قل هو الله أحد الله الصمد");
+  assert.deepEqual(after.map((passage) => passage.reference), ["Al-Ikhlas 1-2"]);
 });
 
 test("basmala citée au milieu d'une phrase (« بإسم ») : PAS remplacée, lettres de l'auteur gardées", () => {
@@ -119,10 +142,9 @@ test("basmala citée au milieu d'une phrase (« بإسم ») : PAS remplacée, l
   // Même écrite correctement (« بسم »), au milieu d'une phrase elle n'est pas remplacée.
   const correct = "أي أنظم الأشياء الآتية متبركاً بسم الله الرحمن الرحيم";
   assert.equal(replaceQuranPassages(correct), correct);
-  // En revanche, seule sur sa ligne (titre), elle est remplacée.
+  // En titre (ouverture d'un livre ou d'un chapitre), elle reste aussi le texte de l'auteur.
   const title = replaceQuranInBlocks(`## بسم الله الرحمن الرحيم\n${author}`);
-  assert.ok(title.startsWith("## ⟪on|Basmala|"));
-  assert.ok(title.endsWith(`\n${author}`));
+  assert.equal(title, `## بسم الله الرحمن الرحيم\n${author}`);
 });
 
 test("formule courte : aucune lettre changée si elle n'est pas exactement identique", () => {
@@ -217,4 +239,13 @@ test("verset coupé entre deux extraits : réuni avant le repère de temps", asy
   // Aucun verset à cheval : textes inchangés.
   assert.deepEqual(joinQuranAcross(first, "قال أبو ذر رضي الله عنه"), [first, "قال أبو ذر رضي الله عنه"]);
   assert.deepEqual(joinQuranAcross("قال الشيخ", "ثم ذكر المسألة"), ["قال الشيخ", "ثم ذكر المسألة"]);
+});
+
+test("sourate récitée depuis sa basmala (autre qu'al-Fātiḥa) : toujours un verset", () => {
+  const recited = findPassages("ثم قرأ بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد");
+  assert.equal(recited.length, 1);
+  assert.match(recited[0].reference, /^Al-Ikhlas 1-3/);
+  // Même court : la basmala et le premier verset d'une autre sourate.
+  const short = findPassages("ثم قرأ بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد");
+  assert.deepEqual(short.map((passage) => passage.reference), ["Al-Ikhlas 1-2"]);
 });

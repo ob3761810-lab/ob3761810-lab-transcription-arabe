@@ -125,7 +125,14 @@ Interdit : télécharger la vidéo ou l'audio d'une plateforme (YouTube, Faceboo
   avec son bloc de licence ; source citée dans le pied de page avec un lien vers tanzil.net.
   Détection sans IA dans `lib/quran.ts` (normalisation, index de suites de 3 mots, tolérance réglable
   dans `SETTINGS`), appliquée côté serveur dans `app/api/transcribe/route.ts`. Tests : `npm test`.
-  Basmala et isti'adha remplacées seulement seules sur leur ligne ou en tête de ligne ; passage de moins
+  Isti'adha remplacée seulement seule sur sa ligne ou en tête de ligne (formule, pas un verset).
+  Formule d'ouverture « بسم الله الرحمن الرحيم » (seule, ou suivie de « الحمد لله رب العالمين ») :
+  JAMAIS remplacée (ouverture d'un cours, d'un livre, d'un chapitre, pas une récitation), sauf si elle
+  est annoncée comme citation (« قال تعالى », « قوله تعالى », « قال الله »…) ou si la récitation
+  d'al-Fātiḥa continue (verset 3 et plus) ; une autre sourate récitée depuis sa basmala reste un verset.
+  Invocation : un passage qui suit « اللهم » (3 mots avant au plus, même phrase) ou commence par lui
+  n'est pas un verset (« اللهم لا علم لنا إلا ما علمتنا »), sauf s'il est annoncé comme citation
+  (`isCitation`, `SKIP` dans `accept`, `lib/quran.ts`). Passage de moins
   de 8 mots : correspondance exacte obligatoire (aucune lettre de l'auteur changée) ; détection bloc
   par bloc (`replaceQuranInBlocks`), jamais dans les vers.
   Versets pris par l'IA pour des vers (PDF) : la consigne le lui interdit, et en secours un « vers »
